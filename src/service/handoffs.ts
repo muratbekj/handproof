@@ -51,6 +51,7 @@ export interface ListOptions {
   /** Only handoffs linked to this task. */
   task?: string;
   limit?: number;
+  offset?: number;
 }
 
 export const SUMMARY_MAX = 4000;
@@ -77,6 +78,8 @@ export type ReviewDecision = "accept" | "reject";
 export interface HandoffService {
   create(raw: unknown): Result<{ handoff: Handoff; warnings: Issue[] }>;
   list(f?: ListOptions): Result<HandoffSummary[]>;
+  /** One tick; the same filters as list(), plus the total ignoring limit and offset. */
+  listPage(f?: ListOptions): Result<{ handoffs: HandoffSummary[]; total: number }>;
   get(id: string): Result<{ handoff: Handoff; events: HandoffEvent[] }>;
   claim(id?: string): Result<Handoff>;
   update(id: string, note: string): Result<Handoff>;
@@ -169,6 +172,16 @@ function scanCreateInput(raw: unknown) {
 
 export function createHandoffService(deps: ServiceDeps): HandoffService & HandoffAdmin {
   const { repo, config, paths, agent, git } = deps;
+
+  const listFilter = (f: ListOptions) => ({
+    status: f.status ?? DEFAULT_LIST_STATUSES,
+    ...(f.kind !== undefined ? { kind: f.kind } : {}),
+    ...(f.to !== undefined ? { to: f.to } : {}),
+    ...(f.mine === true ? { involving: agent.name } : {}),
+    ...(f.task !== undefined ? { task: f.task } : {}),
+    ...(f.limit !== undefined ? { limit: f.limit } : {}),
+    ...(f.offset !== undefined ? { offset: f.offset } : {}),
+  });
   const leaseMs = config.leaseMinutes * 60_000;
 
   const nowIso = (): string => deps.now().toISOString();
@@ -373,16 +386,14 @@ export function createHandoffService(deps: ServiceDeps): HandoffService & Handof
     },
 
     list(f = {}) {
+      return guarded(() => ok(repo.list(listFilter(f)).map(toSummary)));
+    },
+
+    listPage(f = {}) {
       return guarded(() => {
-        const rows = repo.list({
-          status: f.status ?? DEFAULT_LIST_STATUSES,
-          ...(f.kind !== undefined ? { kind: f.kind } : {}),
-          ...(f.to !== undefined ? { to: f.to } : {}),
-          ...(f.mine === true ? { involving: agent.name } : {}),
-          ...(f.task !== undefined ? { task: f.task } : {}),
-          ...(f.limit !== undefined ? { limit: f.limit } : {}),
-        });
-        return ok(rows.map(toSummary));
+        const filter = listFilter(f);
+        const handoffs = repo.list(filter).map(toSummary);
+        return ok({ handoffs, total: repo.count(filter) });
       });
     },
 

@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
-import { type HandoffService, toSummary } from "../service/handoffs.ts";
+import type { HandoffService } from "../service/handoffs.ts";
 import { HandoffId, looseInput, parseArgs } from "./input.ts";
 import { fromResult, safely, toolErr } from "./result.ts";
 
@@ -21,7 +21,7 @@ export function registerRelease(server: McpServer, service: HandoffService): voi
       safely("handoff_release", () => {
         const args = parseArgs(ReleaseArgs, raw);
         if (!args.ok) return toolErr(args.error);
-        return fromResult(service.release(args.value.id, args.value.reason), (h) => ({ handoff: toSummary(h) }));
+        return fromResult(service.release(args.value.id, args.value.reason), (h) => ({ id: h.id, status: h.status }));
       }),
   );
 }

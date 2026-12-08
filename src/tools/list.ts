@@ -6,19 +6,22 @@ import { looseInput, parseArgs } from "./input.ts";
 import { fromResult, safely, toolErr } from "./result.ts";
 
 const ListArgs = z.object({
-  status: z.array(Status).optional().describe("Statuses to include; default is every status except done and cancelled"),
+  status: z.array(Status).optional().describe("Default: all but done and cancelled"),
   kind: Kind.optional(),
-  to: z.string().optional().describe('Only handoffs addressed to this agent name (or "any")'),
-  mine: z.boolean().optional().describe("Only handoffs you created or currently hold"),
-  task: z.string().optional().describe("Only handoffs linked to this task id (t_…)"),
+  to: z.string().optional().describe('Recipient agent name or "any"'),
+  mine: z.boolean().optional().describe("Created or held by you"),
+  task: z.string().optional().describe("Linked task id (t_…)"),
   limit: z.number().int().min(1).max(200).optional().describe("Max results (default 50)"),
+  offset: z.number().int().min(0).optional().describe("Rows to skip (default 0)"),
+  detail: z.enum(["brief", "full"]).optional().describe('"brief" (default: id, title, status, to, claimBy) or "full"'),
 });
 
 export function registerList(server: McpServer, service: HandoffService): void {
   server.registerTool(
     "handoff_list",
     {
-      description: "List handoffs as summaries, oldest first, filtered by status, kind, recipient or your involvement.",
+      description:
+        "List handoffs oldest first as { handoffs, total }, filtered by status, kind, recipient, task or your involvement.",
       inputSchema: looseInput(ListArgs),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -26,7 +29,12 @@ export function registerList(server: McpServer, service: HandoffService): void {
       safely("handoff_list", () => {
         const args = parseArgs(ListArgs, raw);
         if (!args.ok) return toolErr(args.error);
-        return fromResult(service.list(args.value), (handoffs) => ({ handoffs }));
+        const { detail, ...filter } = args.value;
+        return fromResult(service.listPage(filter), ({ handoffs, total }) => ({
+          handoffs:
+            detail === "full" ? handoffs : handoffs.map((h) => ({ id: h.id, title: h.title, status: h.status, to: h.to, claimBy: h.claimBy })),
+          total,
+        }));
       }),
   );
 }
