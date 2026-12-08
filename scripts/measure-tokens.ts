@@ -17,9 +17,8 @@ import { type RepoPaths, GITIGNORE_LINES, loadConfig, resolveRepo, runInit } fro
 import type { AgentRef } from "../src/schema/handoff.ts";
 import { createServer, type ServerDeps } from "../src/server.ts";
 import { openService } from "../src/service/open.ts";
+import { TOOL_PROFILES, type ToolProfile } from "../src/tools/profiles.ts";
 
-// Kept local so the script also runs against sources that predate src/tools/profiles.ts.
-const PROFILES = ["all", "handoff", "implementer", "planner"] as const;
 const STEP_NAMES = [
   "create",
   "list",
@@ -85,14 +84,38 @@ interface Rig {
   call(who: "planner" | "implementer", tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>>;
   commit(file: string): string;
   /** Tool list size per profile. */
-  toolList(profile: string): Promise<number>;
+  toolList(profile: ToolProfile): Promise<number>;
   close(): Promise<void>;
 }
 
 async function openRig(lifecycle: Lifecycle, record: (r: { structured: number; text: number }) => void): Promise<Rig> {
   const dir = mkdtempSync(join(tmpdir(), "handproof-measure-"));
-  const flagDir = join(dir, "..", `${dir.split("/").pop() ?? "m"}-flags`);
-  mkdirSync(flagDir, { recursive: true });
+  const flagDir = mkdtempSync(join(tmpdir(), "handproof-measure-flags-"));
+  const clients: Client[] = [];
+  const closers: (() => void)[] = [];
+  const cleanup = async (): Promise<void> => {
+    await Promise.all(clients.map((c) => c.close().catch(() => undefined)));
+    for (const c of closers) c();
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(flagDir, { recursive: true, force: true });
+  };
+  try {
+    return await buildRig(lifecycle, record, dir, flagDir, clients, closers, cleanup);
+  } catch (err) {
+    await cleanup();
+    throw err;
+  }
+}
+
+async function buildRig(
+  lifecycle: Lifecycle,
+  record: (r: { structured: number; text: number }) => void,
+  dir: string,
+  flagDir: string,
+  clients: Client[],
+  closers: (() => void)[],
+  cleanup: () => Promise<void>,
+): Promise<Rig> {
   git(dir, ["init", "-q", "-b", "main"]);
   git(dir, ["config", "user.name", "Measure"]);
   git(dir, ["config", "user.email", "measure@example.com"]);
@@ -112,15 +135,12 @@ async function openRig(lifecycle: Lifecycle, record: (r: { structured: number; t
   git(dir, ["commit", "-q", "-m", "base"]);
 
   const config = loadConfig(paths);
-  const clients: Client[] = [];
-  const closers: (() => void)[] = [];
-  const build = async (agent: AgentRef, tools?: string): Promise<Client> => {
+  const build = async (agent: AgentRef, tools?: ToolProfile): Promise<Client> => {
     const handle = openService({ paths, config, agent });
     closers.push(() => {
       handle.close();
     });
-    const extra: Record<string, unknown> = tools === undefined ? {} : { tools };
-    const deps = { paths, config, agent, service: handle.service, tasks: handle.tasks, ...extra } as ServerDeps;
+    const deps: ServerDeps = { paths, config, agent, service: handle.service, tasks: handle.tasks, ...(tools === undefined ? {} : { tools }) };
     const server = createServer(deps);
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
     await server.connect(serverSide);
@@ -155,12 +175,7 @@ async function openRig(lifecycle: Lifecycle, record: (r: { structured: number; t
       const probe = await build(PLANNER, profile);
       return JSON.stringify((await probe.listTools()).tools).length;
     },
-    async close() {
-      await Promise.all(clients.map((c) => c.close().catch(() => undefined)));
-      for (const c of closers) c();
-      rmSync(dir, { recursive: true, force: true });
-      rmSync(flagDir, { recursive: true, force: true });
-    },
+    close: cleanup,
   };
 }
 
@@ -211,8 +226,7 @@ async function lifecycleRows(lifecycle: Lifecycle): Promise<Row[]> {
       return out;
     };
     const created = await step("create", "planner", "handoff_create", CREATE_ARGS);
-    // 0.2 nests the id under `handoff`; later versions return it at the top level.
-    const id = (created.id ?? (created.handoff as { id?: unknown } | undefined)?.id) as string;
+    const id = created.id as string;
     await step("list", "implementer", "handoff_list", {});
     await step("claim", "implementer", "handoff_claim", { id });
     await step("update_1", "implementer", "handoff_update", { id, note: "Read the middleware; starting on the refresh path." });
@@ -242,7 +256,7 @@ async function toolListSizes(): Promise<Record<string, { chars: number; tokens: 
   const rig = await openRig("quiet", () => undefined);
   try {
     const out: Record<string, { chars: number; tokens: number }> = {};
-    for (const p of PROFILES) {
+    for (const p of TOOL_PROFILES) {
       const chars = await rig.toolList(p);
       out[p] = { chars, tokens: tokensOf(chars) };
     }
@@ -272,10 +286,10 @@ async function main(argv: string[]): Promise<number> {
       process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
       return 0;
     }
-    const out = ["Tool list per HANDPROOF_TOOLS profile (characters; tokens = ceil(chars / 4))"];
-    out.push(table(["profile", "chars", "tokens"], PROFILES.map((p) => [p, String(toolList[p]?.chars), String(toolList[p]?.tokens)])));
+    const out = ["Tool list per HANDPROOF_TOOLS profile (characters; tokens = chars/4, rounded up)"];
+    out.push(table(["profile", "chars", "tokens"], TOOL_PROFILES.map((p) => [p, String(toolList[p]?.chars), String(toolList[p]?.tokens)])));
     for (const kind of ["verbose", "quiet"] as const) {
-      out.push("", `Lifecycle, ${kind} checks (structured content characters; tokens = ceil(chars / 4))`);
+      out.push("", `Lifecycle, ${kind} checks (structured content characters; tokens = chars/4, rounded up)`);
       out.push(
         table(
           ["step", "structuredChars", "textChars", "tokens"],

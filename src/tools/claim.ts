@@ -19,10 +19,9 @@ export function registerClaim(server: McpServer, service: HandoffService, paths:
     "handoff_claim",
     {
       description:
-        "Claim an open handoff, taking a lease on it. Returns { id, status, leaseUntil, markdown }: the markdown has the brief, " +
-        "the working rules and the exact handoff_submit call to make when done.",
+        "Claim an open handoff and take a lease. Returns { id, status, leaseUntil, markdown }: the brief, working rules and the handoff_submit call to make.",
       inputSchema: looseInput(ClaimArgs),
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     (raw) =>
       safely("handoff_claim", () => {

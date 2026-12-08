@@ -15,7 +15,7 @@ export function registerRelease(server: McpServer, service: HandoffService): voi
     {
       description: "Give a claimed handoff back to the queue so another agent can claim it.",
       inputSchema: looseInput(ReleaseArgs),
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      annotations: { destructiveHint: false, openWorldHint: false },
     },
     (raw) =>
       safely("handoff_release", () => {

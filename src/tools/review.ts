@@ -15,10 +15,9 @@ export function registerReview(server: McpServer, service: HandoffService): void
     "handoff_review",
     {
       description:
-        "Accept or reject a verified handoff you created (humans may review any). Accept marks it done; reject " +
-        "reopens it and records the attempt in context.tried.",
+        "Accept or reject a verified handoff you created (humans may review any). Reject records the attempt in context.tried.",
       inputSchema: looseInput(ReviewArgs),
-      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+      annotations: { destructiveHint: true, openWorldHint: false },
     },
     (raw) =>
       safely("handoff_review", () => {

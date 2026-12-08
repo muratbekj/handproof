@@ -69,7 +69,7 @@ export const SubmitInputSchema = z.object({
         note: z.string().max(2000).optional(),
       }),
     )
-    .describe("One self-report per acceptance criterion, each id exactly once"),
+    .describe("One entry per acceptance criterion id"),
 });
 export type SubmitInput = z.infer<typeof SubmitInputSchema>;
 

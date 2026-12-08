@@ -15,7 +15,7 @@ export function registerUpdate(server: McpServer, service: HandoffService): void
     {
       description: "Add a progress note to a handoff you hold; this also renews your lease.",
       inputSchema: looseInput(UpdateArgs),
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      annotations: { destructiveHint: false, openWorldHint: false },
     },
     (raw) =>
       safely("handoff_update", () => {

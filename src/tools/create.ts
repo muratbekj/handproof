@@ -11,7 +11,7 @@ export function registerCreate(server: McpServer, service: HandoffService): void
       description:
         "Create a structured handoff (goal, context, scope, acceptance criteria) for another agent to claim.",
       inputSchema: looseInput(HandoffInput),
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      annotations: { destructiveHint: false, openWorldHint: false },
     },
     // The service validates schema and business rules together, so raw args go straight through.
     (raw) =>

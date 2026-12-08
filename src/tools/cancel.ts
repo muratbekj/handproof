@@ -15,7 +15,7 @@ export function registerCancel(server: McpServer, service: HandoffService): void
     {
       description: "Cancel an open handoff you created (humans may cancel any open handoff); this is final.",
       inputSchema: looseInput(CancelArgs),
-      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+      annotations: { destructiveHint: true, openWorldHint: false },
     },
     (raw) =>
       safely("handoff_cancel", () => {

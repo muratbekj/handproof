@@ -17,12 +17,10 @@ export function registerSubmit(server: McpServer, service: HandoffService): void
     "handoff_submit",
     {
       description:
-        "Submit your work on a handoff you hold. This runs the configured checks and a scope diff against the repo " +
-        "and may take minutes; the handoff ends verified or changes_requested with the verification details. " +
-        "Passed checks come back without output and failed checks with their last 1500 characters (the full log path is in logPath); " +
-        'pass detail: "full" for every tail untrimmed.',
+        "Submit your work on a handoff you hold. Runs the checks and a scope diff (may take minutes); the handoff ends verified or changes_requested. " +
+        'Full check logs are at logPath; detail: "full" returns them untrimmed.',
       inputSchema: looseInput(SubmitArgs),
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      annotations: { destructiveHint: false, openWorldHint: false },
     },
     (raw) =>
       safelyAsync("handoff_submit", async () => {
