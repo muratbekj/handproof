@@ -2,10 +2,9 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { type RepoPaths, loadConfig } from "../config.ts";
 import { isHandoffsError } from "../errors.ts";
-import { renderBrief } from "../render/markdown.ts";
-import { workRules } from "../render/work.ts";
 import type { HandoffService } from "../service/handoffs.ts";
 import { HandoffId, looseInput, parseArgs } from "./input.ts";
+import { claimPayload } from "./payloads.ts";
 import { fromResult, safely, toolErr } from "./result.ts";
 
 const ClaimArgs = z.object({
@@ -35,10 +34,9 @@ export function registerClaim(server: McpServer, service: HandoffService, paths:
           if (isHandoffsError(err)) return toolErr({ error: err.code, message: err.message });
           throw err;
         }
-        return fromResult(service.claim(args.value.id), (handoff) => ({
-          handoff,
-          markdown: `${renderBrief(handoff, service.history(handoff.id))}\n\n${workRules(handoff, leaseMinutes)}`,
-        }));
+        return fromResult(service.claim(args.value.id), (handoff) =>
+          claimPayload(handoff, service.history(handoff.id), leaseMinutes),
+        );
       }),
   );
 }

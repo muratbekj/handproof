@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { HandoffService } from "../service/handoffs.ts";
 import { HandoffId, looseInput, parseArgs } from "./input.ts";
+import { verifyPayload } from "./payloads.ts";
 import { fromResult, safelyAsync, toolErr } from "./result.ts";
 
 const VerifyArgs = z.object({ id: HandoffId });
@@ -20,7 +21,7 @@ export function registerVerify(server: McpServer, service: HandoffService): void
       safelyAsync("handoff_verify", async () => {
         const args = parseArgs(VerifyArgs, raw);
         if (!args.ok) return toolErr(args.error);
-        return fromResult(await service.verify(args.value.id), (v) => ({ verification: v.verification }));
+        return fromResult(await service.verify(args.value.id), (v) => verifyPayload(v.verification));
       }),
   );
 }

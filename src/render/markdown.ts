@@ -69,7 +69,7 @@ function resultBody(h: Handoff): string {
 
 const VERIFICATION_EVENTS: readonly HandoffEvent["type"][] = ["verification", "verified", "changes_requested"];
 
-function latestVerification(events: HandoffEvent[]): Verification | null {
+export function latestVerification(events: HandoffEvent[]): Verification | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
     if (e === undefined || !VERIFICATION_EVENTS.includes(e.type)) continue;
