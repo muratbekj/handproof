@@ -167,7 +167,7 @@ Rules the server enforces:
 | `handoff_create` | any agent | Validates and stores a new `open` handoff; returns its id, warnings and the count of pre-existing changes |
 | `handoff_list` | any agent | Summaries, filtered by status, kind, recipient or your involvement |
 | `handoff_get` | any agent | `{ id, status, markdown }`: the markdown brief has the goal, decisions, latest verification and timeline. `detail: "full"` adds the whole document and every event |
-| `handoff_claim` | an agent the handoff is addressed to (`to` is its name or `any`), or a human | `open` → `claimed` with a lease; with no id, claims the next one for you. Replies with the brief, working rules and the `handoff_submit` call to make |
+| `handoff_claim` | an agent the handoff is addressed to (`to` is its name or `any`), or a human | `open` → `claimed` with a lease; with no id, claims the next one for you. Replies with `{ id, status, leaseUntil, markdown }`; the markdown is the brief, working rules and the `handoff_submit` call to make |
 | `handoff_update` | the claimant | Adds a progress note and renews the lease |
 | `handoff_release` | the claimant | Gives it back: → `open` |
 | `handoff_cancel` | the creator or a human | `open` → `cancelled` (final) |
@@ -247,6 +247,7 @@ Check logs grow with every verification run, up to 1 MiB per check run, under `.
 - **`task_get`** returns `{ id, status, markdown }`. Pass `detail: "full"` for `{ task, events, handoffs, markdown }`.
 - **`handoff_submit` and `handoff_verify`** return a trimmed verification: a passed check has `outputTail: ""`, a failed check keeps its last 1500 characters behind a `[handproof] last 1500 characters shown; full output in logPath` line. Pass `detail: "full"` to get every tail untrimmed. The log files under `.handproof/runs/` always hold the whole output.
 - **Stored events** (`verified`, `changes_requested`, `verification`) are now written in the trimmed form, so briefs and timelines are shorter. Events are append-only: rows written by 0.2 keep their long tails, and every reader accepts both. `detail: "full"` returns the untrimmed result of that run only; it is not stored.
+- **`handoff_claim`** returns `{ id, status, leaseUntil, markdown }` instead of `{ handoff, markdown }`. The markdown is unchanged, byte for byte; the claimed document is no longer sent twice. Errors (`already_claimed`, `not_addressed_to_you`, `nothing_to_claim`) are unchanged.
 
 ## Security
 

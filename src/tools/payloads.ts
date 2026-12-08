@@ -20,7 +20,12 @@ export function getPayload(h: Handoff, events: HandoffEvent[], detail: GetDetail
 
 /** The markdown is the brief plus the working rules and the exact submit call, for clients without prompt support. */
 export function claimPayload(h: Handoff, events: HandoffEvent[], leaseMinutes: number): Record<string, unknown> {
-  return { handoff: h, markdown: `${renderBrief(h, events)}\n\n${workRules(h, leaseMinutes)}` };
+  return {
+    id: h.id,
+    status: h.status,
+    leaseUntil: h.claim?.leaseUntil ?? null,
+    markdown: `${renderBrief(h, events)}\n\n${workRules(h, leaseMinutes)}`,
+  };
 }
 
 /** summary (default): checks trimmed with trimVerification. full: the untrimmed verification of this run. */
