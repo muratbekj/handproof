@@ -34,7 +34,7 @@ const size = (payload: Record<string, unknown>): PayloadSize => {
 
 const sum = (sizes: PayloadSize[]): PayloadSize => {
   const chars = sizes.reduce((n, s) => n + s.chars, 0);
-  return { chars, tokens: sizes.reduce((n, s) => n + s.tokens, 0) };
+  return { chars, tokens: Math.ceil(chars / 4) };
 };
 
 function emptyReport(): StatsReport {

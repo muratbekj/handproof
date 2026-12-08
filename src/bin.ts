@@ -55,11 +55,12 @@ options:
 `;
 
 function printError(err: unknown): void {
-  if (isHandoffsError(err)) {
-    console.error(`handproof: ${err.code}: ${err.message}`);
-  } else {
-    console.error(`handproof: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
-  }
+  const text = isHandoffsError(err)
+    ? `${err.code}: ${err.message}`
+    : err instanceof Error
+      ? (err.stack ?? err.message)
+      : String(err);
+  process.stderr.write(`handproof: ${text}\n`);
 }
 
 function cmdInit(env: NodeJS.ProcessEnv, cwd: string): number {
