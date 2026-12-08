@@ -171,7 +171,7 @@ export function renderBrief(h: Handoff, events: HandoffEvent[]): string {
   const data = [
     section("Goal", esc(h.goal)),
     section("Context", esc(h.context.summary)),
-    section("Files", list(h.context.files.map((f) => `${code(f.path)}: ${esc(f.why)}`))),
+    section("Files", list(h.context.files.map((f) => `${code(f.lines === undefined ? f.path : `${f.path}:${f.lines}`)}: ${esc(f.why)}`))),
     section("Decisions", list(h.context.decisions.map(esc))),
     section("Tried", list(h.context.tried.map((t) => `${esc(t.approach)} → ${esc(t.outcome)}`))),
     section("Links", list(h.context.links.map(esc))),
