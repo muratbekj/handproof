@@ -8,9 +8,11 @@ import type { TaskService, TaskSummary } from "./service/tasks.ts";
 import { type AgentRef, Status } from "./schema/handoff.ts";
 import type { HandoffAdmin, HandoffService, HandoffSummary, ServiceError } from "./service/handoffs.ts";
 import { DEFAULT_PRUNE_DAYS, formatPruneReport, parseOlderThan } from "./service/prune.ts";
+import { collectStats, formatStats } from "./service/stats.ts";
 import { parseTimeout, waitForStatus } from "./service/wait.ts";
 import { isHandoffsError } from "./errors.ts";
 import { createServer } from "./server.ts";
+import { toolListChars } from "./tools/size.ts";
 import { openService } from "./service/open.ts";
 import { VERSION } from "./version.ts";
 
@@ -28,6 +30,8 @@ commands:
   prune    delete check logs (.handproof/runs/) of done or cancelled handoffs
              --older-than <N>d     only handoffs finished at least N days ago (default 30d)
              --dry-run             list what would be deleted; delete nothing
+  stats [<id>]  approximate size of what the tools return per handoff (reads a copy of the database)
+             --json                machine-readable output
   task ls  list tasks (default: not done or cancelled)
              --all                 include done and cancelled
              --status <s>[,<s>]    only these statuses
@@ -72,6 +76,12 @@ async function cmdServe(env: NodeJS.ProcessEnv, cwd: string): Promise<number> {
   const config = loadConfig(paths);
   const agent = resolveAgent(env);
   const opened = openService({ paths, config, agent });
+  if (env.HANDPROOF_LOG_SIZES === "1") {
+    // stderr only: stdout carries the JSON-RPC stream.
+    const probe = createServer({ paths, config, agent, service: opened.service, tasks: opened.tasks });
+    const chars = await toolListChars(probe);
+    process.stderr.write(`handproof: tool list is ${chars} characters (about ${Math.ceil(chars / 4)} tokens at chars/4)\n`);
+  }
   const handle = serveStdio(() => createServer({ paths, config, agent, service: opened.service, tasks: opened.tasks }), {
     onerror: (err) => {
       console.error(`handproof: ${err.message}`);
@@ -217,6 +227,24 @@ function cmdPrune(args: string[], env: NodeJS.ProcessEnv, cwd: string): number {
     process.stdout.write(`${formatPruneReport(r.value).join("\n")}\n`);
     return 0;
   });
+}
+
+function cmdStats(args: string[], env: NodeJS.ProcessEnv, cwd: string): number {
+  let json = false;
+  const ids: string[] = [];
+  for (const a of args) {
+    if (a === "--json") json = true;
+    else if (a.startsWith("-") || a === "") return usageError(`unknown argument for stats: ${a}`);
+    else ids.push(a);
+  }
+  if (ids.length > 1) return usageError("stats takes at most one handoff id");
+  const paths = resolveRepo({ cwd, env });
+  const report = collectStats(paths, {
+    ...(ids[0] !== undefined ? { id: ids[0] } : {}),
+    leaseMinutes: loadConfig(paths).leaseMinutes,
+  });
+  process.stdout.write(json ? `${JSON.stringify(report, null, 2)}\n` : `${formatStats(report)}\n`);
+  return 0;
 }
 
 function withTasks<T>(env: NodeJS.ProcessEnv, cwd: string, fn: (tasks: TaskService) => T): T {
@@ -426,6 +454,8 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv, cwd: string):
         if (code === null) break;
         return code;
       }
+      case "stats":
+        return cmdStats(rest, env, cwd);
       case "prune":
         return cmdPrune(rest, env, cwd);
       case "task": {

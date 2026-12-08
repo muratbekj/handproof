@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
-import { type HandoffService, SubmitInputSchema, toSummary } from "../service/handoffs.ts";
+import { type HandoffService, SubmitInputSchema } from "../service/handoffs.ts";
 import { HandoffId, looseInput, parseArgs } from "./input.ts";
+import { submitPayload } from "./payloads.ts";
 import { fromResult, safelyAsync, toolErr } from "./result.ts";
 
 const SubmitArgs = SubmitInputSchema.extend({ id: HandoffId });
@@ -20,10 +21,7 @@ export function registerSubmit(server: McpServer, service: HandoffService): void
         const args = parseArgs(SubmitArgs, raw);
         if (!args.ok) return toolErr(args.error);
         const { id, ...input } = args.value;
-        return fromResult(await service.submit(id, input), (v) => ({
-          handoff: toSummary(v.handoff),
-          verification: v.verification,
-        }));
+        return fromResult(await service.submit(id, input), (v) => submitPayload(v.handoff, v.verification));
       }),
   );
 }
