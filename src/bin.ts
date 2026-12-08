@@ -12,6 +12,7 @@ import { collectStats, formatStats } from "./service/stats.ts";
 import { parseTimeout, waitForStatus } from "./service/wait.ts";
 import { isHandoffsError } from "./errors.ts";
 import { createServer } from "./server.ts";
+import { toolListChars } from "./tools/size.ts";
 import { openService } from "./service/open.ts";
 import { VERSION } from "./version.ts";
 
@@ -75,6 +76,12 @@ async function cmdServe(env: NodeJS.ProcessEnv, cwd: string): Promise<number> {
   const config = loadConfig(paths);
   const agent = resolveAgent(env);
   const opened = openService({ paths, config, agent });
+  if (env.HANDPROOF_LOG_SIZES === "1") {
+    // stderr only: stdout carries the JSON-RPC stream.
+    const probe = createServer({ paths, config, agent, service: opened.service, tasks: opened.tasks });
+    const chars = await toolListChars(probe);
+    process.stderr.write(`handproof: tool list is ${chars} characters (about ${Math.ceil(chars / 4)} tokens at chars/4)\n`);
+  }
   const handle = serveStdio(() => createServer({ paths, config, agent, service: opened.service, tasks: opened.tasks }), {
     onerror: (err) => {
       console.error(`handproof: ${err.message}`);

@@ -119,6 +119,7 @@ Environment variables, set per harness in its MCP config:
 | `HANDPROOF_AGENT` | `anonymous` (`human-cli` for the CLI) | Agent name. Processes with the same name are the same agent. Names starting with `human` are humans: they may claim, review or cancel any handoff |
 | `HANDPROOF_HARNESS` | `other` | `claude-code`, `cursor`, `codex` or `other` |
 | `HANDPROOF_REPO` | the server's working directory | Path to the repository, when the harness starts the server elsewhere |
+| `HANDPROOF_LOG_SIZES` | unset | `1` makes `handproof serve` print one line to stderr at startup with the size of its tool list (see [Measuring token cost](#measuring-token-cost)) |
 
 ## Tasks
 
@@ -209,6 +210,7 @@ handproof ls [--all] [--status open,claimed]     # table of handoffs
 handproof show <id>                              # markdown brief
 handproof review <id> accept|reject [reason...]  # accept or reject a verified handoff
 handproof prune [--older-than 30d] [--dry-run]   # delete old check logs of done/cancelled handoffs
+handproof stats [<id>] [--json]                  # approximate size of what the tools return per handoff
 handproof wait <id>... [--until verified,changes_requested] [--timeout 30m]
                                                 # block until a status changes (or reaches --until)
 handproof task ls [--all] [--status s,...]       # table of tasks
@@ -222,6 +224,16 @@ handproof reject <id> <comment...>               # send a task back from its gat
 `handproof prune` deletes the check log files under `.handproof/runs/<id>/` of handoffs that are `done` or `cancelled` and finished at least 30 days ago (`--older-than <N>d` changes that; `0d` prunes all of them). `--dry-run` lists what would be deleted and deletes nothing. Each pruned handoff gets a `logs_pruned` event, and its brief shows `log pruned` instead of the log path. Run directories without a handoff (e.g. after deleting the database) are removed once all their files are older than the cutoff. Handoff rows and events are never deleted.
 
 `handproof wait` polls the database once a second (no tokens spent while it waits) and prints `<id> <status>` for each handoff that met the condition. Without `--until` it returns when any given handoff's status differs from its status at start; with `--until <s>[,<s>]` it returns when one is in that set (immediately if one already is). Each poll first expires lapsed leases, so a crashed claimant doesn't leave it hanging. `--timeout <N>s|<N>m|<N>h` gives up after that long: every id is printed with `(timeout)` and the exit code is 124. Ctrl-C exits with 130.
+
+### Measuring token cost
+
+Every tool call puts its response into the agent's context, and the tool list is sent on every session. Three ways to see how much:
+
+- `bun run measure:tokens` (from a clone of this repo; `--json` for machine-readable output) builds a throwaway git repo, runs one handoff through its whole lifecycle with a verbose and a quiet set of checks, and prints the size of every response, plus the size of the tool list. Run it before and after a change to compare.
+- `handproof stats [<id>] [--json]` prints, for each open handoff (or one handoff of any status), the size of what `handoff_get`, `handoff_get` with `detail: "full"`, `handoff_claim` and the latest `handoff_verify` would return right now. It reads a temporary copy of `.handproof/handoffs.db` and never opens or writes the live database, so it is safe while agents are working.
+- `HANDPROOF_LOG_SIZES=1 handproof serve` prints `handproof: tool list is <n> characters (about <n/4> tokens at chars/4)` to stderr before serving. Set it in the harness's MCP config to see what the tool list costs there.
+
+All sizes are characters of JSON. Tokens are estimated as characters divided by 4 (rounded up), written `chars/4`. That is good for comparing runs, not for a bill: Claude 5 counts about 2x that on JSON.
 
 ### Disk usage
 
