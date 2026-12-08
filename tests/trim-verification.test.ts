@@ -31,7 +31,7 @@ function verification(checks: CheckResult[]): Verification {
       ignored: [],
       violations: [{ path: "x.ts", rule: "outside src/**" }],
     },
-    criteria: [{ id: "ac1", met: true, source: "check", note: "n" } as Verification["criteria"][number]],
+    criteria: [{ id: "ac1", met: true, source: "check", note: "n" }],
   };
 }
 
