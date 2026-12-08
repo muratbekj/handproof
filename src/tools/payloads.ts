@@ -7,13 +7,15 @@ import type { Verification } from "../verify/verify.ts";
 
 /**
  * Response builders shared by the tools and `handproof stats`, so measured sizes match real responses.
- * The `detail` parameters are part of the final signatures; until the shapes change they have no effect.
+ * The `detail` parameter of submit and verify is part of the final signature; it has no effect until step 6.
  */
 export type GetDetail = "brief" | "full";
 export type VerifyDetail = "summary" | "full";
 
-export function getPayload(h: Handoff, events: HandoffEvent[], _detail?: GetDetail): Record<string, unknown> {
-  return { handoff: h, events, markdown: renderBrief(h, events) };
+/** brief (default): { id, status, markdown }. full: { handoff, events, markdown }, the 0.2.0 shape. */
+export function getPayload(h: Handoff, events: HandoffEvent[], detail: GetDetail = "brief"): Record<string, unknown> {
+  const markdown = renderBrief(h, events);
+  return detail === "full" ? { handoff: h, events, markdown } : { id: h.id, status: h.status, markdown };
 }
 
 /** The markdown is the brief plus the working rules and the exact submit call, for clients without prompt support. */

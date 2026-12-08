@@ -18,7 +18,13 @@ const TransitionArgs = z.object({
   to: TaskStatus.describe("The state to move to"),
   payload: z.record(z.string(), z.unknown()).describe("The fields this move requires (see the tool description)"),
 });
-const GetArgs = z.object({ id: Id });
+const GetArgs = z.object({
+  id: Id,
+  detail: z
+    .enum(["brief", "full"])
+    .optional()
+    .describe('"brief" (default) or "full" (adds the full document and every event)'),
+});
 const ListArgs = z.object({
   status: z.array(TaskStatus).optional().describe("Statuses to include; default is every status except done and cancelled"),
   limit: z.number().int().min(1).max(200).optional().describe("Max results (default 50)"),
@@ -63,7 +69,9 @@ export function registerTaskTools(server: McpServer, tasks: TaskService): void {
   server.registerTool(
     "task_get",
     {
-      description: "Get one task with its event timeline, linked handoffs and a markdown view.",
+      description:
+        "Get one task as { id, status, markdown }: the markdown has the timeline with every payload and the linked handoffs. " +
+        'Pass detail: "full" for the task document, events and handoffs as well.',
       inputSchema: looseInput(GetArgs),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -71,12 +79,12 @@ export function registerTaskTools(server: McpServer, tasks: TaskService): void {
       safely("task_get", () => {
         const args = parseArgs(GetArgs, raw);
         if (!args.ok) return toolErr(args.error);
-        return fromResult(tasks.get(args.value.id), (v) => ({
-          task: v.task,
-          events: v.events,
-          handoffs: v.handoffs,
-          markdown: renderTask(v.task, v.events, v.handoffs),
-        }));
+        return fromResult(tasks.get(args.value.id), (v) => {
+          const markdown = renderTask(v.task, v.events, v.handoffs);
+          return args.value.detail === "full"
+            ? { task: v.task, events: v.events, handoffs: v.handoffs, markdown }
+            : { id: v.task.id, status: v.task.status, markdown };
+        });
       }),
   );
 

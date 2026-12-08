@@ -166,7 +166,7 @@ Rules the server enforces:
 | --- | --- | --- |
 | `handoff_create` | any agent | Validates and stores a new `open` handoff; returns its id, warnings and the count of pre-existing changes |
 | `handoff_list` | any agent | Summaries, filtered by status, kind, recipient or your involvement |
-| `handoff_get` | any agent | One handoff with its event timeline and markdown brief |
+| `handoff_get` | any agent | `{ id, status, markdown }`: the markdown brief has the goal, decisions, latest verification and timeline. `detail: "full"` adds the whole document and every event |
 | `handoff_claim` | an agent the handoff is addressed to (`to` is its name or `any`), or a human | `open` → `claimed` with a lease; with no id, claims the next one for you. Replies with the brief, working rules and the `handoff_submit` call to make |
 | `handoff_update` | the claimant | Adds a progress note and renews the lease |
 | `handoff_release` | the claimant | Gives it back: → `open` |
@@ -176,7 +176,7 @@ Rules the server enforces:
 | `handoff_review` | the creator or a human | `verified` → `done` (accept) or → `open` (reject, with a reason that is added to `context.tried`) |
 | `task_create` | any agent | A new task (`goal`, `risk` low or normal) in `new`; the caller becomes its lead |
 | `task_transition` | the task's creator | One lead move with its payload (see [Tasks](#tasks)); replies with the next allowed moves |
-| `task_get` | any agent | One task with its timeline, linked handoffs and markdown |
+| `task_get` | any agent | `{ id, status, markdown }`: timeline, payloads and linked handoffs as markdown. `detail: "full"` adds the task document, events and handoffs |
 | `task_list` | any agent | Task summaries (default: unfinished) |
 
 `handoff_create` takes an optional `task` id, and `handoff_list` an optional `task` filter.
@@ -238,6 +238,13 @@ All sizes are characters of JSON. Tokens are estimated as characters divided by 
 ### Disk usage
 
 Check logs grow with every verification run, up to 1 MiB per check run, under `.handproof/runs/`. Use `handproof prune` to remove old ones (default: older than 30 days). The database stays small and is never pruned.
+
+## Upgrading from 0.2
+
+0.3 makes tool responses smaller by default. Each change has a way back to the 0.2 shape or content.
+
+- **`handoff_get`** returns `{ id, status, markdown }`. The markdown brief already holds the handoff and its timeline. Pass `detail: "full"` for the 0.2 shape `{ handoff, events, markdown }`.
+- **`task_get`** returns `{ id, status, markdown }`. Pass `detail: "full"` for `{ task, events, handoffs, markdown }`.
 
 ## Security
 
