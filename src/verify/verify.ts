@@ -3,6 +3,7 @@ import { isHandoffsError } from "../errors.ts";
 import { type Handoff, preexistingOf } from "../schema/handoff.ts";
 import { type CheckResult, checksToRun, runCheck } from "./checks.ts";
 import { type Violation, changedFiles, checkScope } from "./scope.ts";
+import { type FileStat, diffStats } from "./stats.ts";
 
 export interface CriterionResult {
   id: string;
@@ -24,6 +25,8 @@ export interface Verification {
     /** Pre-existing changes unchanged since create, left out of `files` (absent on Phase 2 events). */
     ignored: string[];
     violations: Violation[];
+    /** Lines added/removed per changed file (absent when counting failed or on older events). */
+    stats?: FileStat[];
     error?: string;
   };
   criteria: CriterionResult[];
@@ -49,12 +52,20 @@ function scopeResult(h: Handoff, paths: RepoPaths): Verification["scope"] {
       preexisting: preexistingOf(h),
       ...(h.repo.worktree !== undefined ? { creatorWorktree: h.repo.worktree } : {}),
     });
+    const violations = checkScope(changed.files, h.scope, h.kind);
+    let stats: FileStat[] | undefined;
+    try {
+      stats = diffStats({ cwd: paths.worktreeRoot, base: changed.base, files: changed.files });
+    } catch {
+      stats = undefined;
+    }
     return {
       base: changed.base,
       usedMergeBase: changed.usedMergeBase,
       files: changed.files,
       ignored: changed.ignored,
-      violations: checkScope(changed.files, h.scope, h.kind),
+      violations,
+      ...(stats !== undefined ? { stats } : {}),
     };
   } catch (err) {
     // Only a missing base is a scope verdict; any other failure (git missing, diff failed) aborts the run.
