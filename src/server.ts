@@ -18,6 +18,7 @@ import { registerRelease } from "./tools/release.ts";
 import { registerReview } from "./tools/review.ts";
 import { registerSubmit } from "./tools/submit.ts";
 import { registerTaskTools } from "./tools/tasks.ts";
+import { toolsFor, type ToolProfile } from "./tools/profiles.ts";
 import { registerUpdate } from "./tools/update.ts";
 import { registerVerify } from "./tools/verify.ts";
 import { VERSION } from "./version.ts";
@@ -29,6 +30,8 @@ export interface ServerDeps {
   service: HandoffService;
   /** Task tools and the task:// resource; omitted only by tests that predate tasks. */
   tasks?: TaskService;
+  /** HANDPROOF_TOOLS profile: which tools and prompts to register (default "all"). Not access control. */
+  tools?: ToolProfile;
 }
 
 const MARKDOWN = "text/markdown";
@@ -40,7 +43,7 @@ function resourceError(err: ServiceError, uri: string): Error {
 }
 
 /**
- * Builds the MCP server: ten handoff tools, the inbox resource, one resource per handoff and the
+ * Builds the MCP server: the handoff tools (all ten, or the HANDPROOF_TOOLS profile's subset), the inbox resource, one resource per handoff and the
  * handoff, pickup and review prompts.
  * Never write to stdout from server code: it carries the JSON-RPC stream. Log with console.error.
  */
@@ -48,20 +51,25 @@ export function createServer(deps: ServerDeps): McpServer {
   const { service, agent } = deps;
   const server = new McpServer({ name: "handproof", version: VERSION });
 
-  registerCreate(server, service);
-  registerList(server, service);
-  registerGet(server, service);
-  registerClaim(server, service, deps.paths);
-  registerUpdate(server, service);
-  registerRelease(server, service);
-  registerCancel(server, service);
-  registerSubmit(server, service);
-  registerVerify(server, service);
-  registerReview(server, service);
+  const names = new Set(toolsFor(deps.tools ?? "all", deps.tasks !== undefined));
+  const has = (name: string): boolean => names.has(name);
 
-  registerCreatePrompt(server, deps.paths);
-  registerPickupPrompt(server, { paths: deps.paths, agent, service });
-  registerReviewPrompt(server, { agent, service });
+  if (has("handoff_create")) registerCreate(server, service);
+  if (has("handoff_list")) registerList(server, service);
+  if (has("handoff_get")) registerGet(server, service);
+  if (has("handoff_claim")) registerClaim(server, service, deps.paths);
+  if (has("handoff_update")) registerUpdate(server, service);
+  if (has("handoff_release")) registerRelease(server, service);
+  if (has("handoff_cancel")) registerCancel(server, service);
+  if (has("handoff_submit")) registerSubmit(server, service);
+  if (has("handoff_verify")) registerVerify(server, service);
+  if (has("handoff_review")) registerReview(server, service);
+  if (deps.tasks !== undefined) registerTaskTools(server, deps.tasks, has);
+
+  // A prompt that tells the agent to call a tool outside the profile would fail at its first step.
+  if (has("handoff_create")) registerCreatePrompt(server, deps.paths);
+  if (has("handoff_submit") && has("handoff_update")) registerPickupPrompt(server, { paths: deps.paths, agent, service });
+  if (has("handoff_review")) registerReviewPrompt(server, { agent, service });
 
   server.registerResource(
     "handoff",
@@ -93,13 +101,12 @@ export function createServer(deps: ServerDeps): McpServer {
     },
   );
 
-  if (deps.tasks !== undefined) registerTasks(server, deps.tasks);
+  if (deps.tasks !== undefined) registerTaskResource(server, deps.tasks);
 
   return server;
 }
 
-function registerTasks(server: McpServer, tasks: TaskService): void {
-  registerTaskTools(server, tasks);
+function registerTaskResource(server: McpServer, tasks: TaskService): void {
   server.registerResource(
     "task",
     new ResourceTemplate("task://{id}", {

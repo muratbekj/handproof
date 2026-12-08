@@ -17,11 +17,10 @@ export function registerVerify(server: McpServer, service: HandoffService): void
     "handoff_verify",
     {
       description:
-        "Re-run a handoff's checks and scope diff on demand without changing its status (claimant, creator or human). " +
-        "Runs the checks, so it may take minutes. Passed checks come back without output and failed checks with their last 1500 characters; " +
-        'pass detail: "full" for every tail untrimmed.',
+        "Re-run a handoff's checks and scope diff without changing its status (claimant, creator or human); may take minutes. " +
+        'detail: "full" returns check output untrimmed.',
       inputSchema: looseInput(VerifyArgs),
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     (raw) =>
       safelyAsync("handoff_verify", async () => {

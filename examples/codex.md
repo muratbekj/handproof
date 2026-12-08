@@ -30,7 +30,7 @@ HANDPROOF_AGENT = "codex-planner"
 HANDPROOF_HARNESS = "codex"
 ```
 
-`.codex/config.toml` in `../myrepo-impl` (implementer): the same, with `HANDPROOF_AGENT = "codex-impl"`.
+`.codex/config.toml` in `../myrepo-impl` (implementer): the same, with `HANDPROOF_AGENT = "codex-impl"`. Add `HANDPROOF_TOOLS = "implementer"` to its env table to register only the implementer tools (a smaller tool list); with `codex mcp add`, pass `--env HANDPROOF_TOOLS=implementer`.
 
 Add `.codex/` to `.gitignore`: the scope check counts untracked files that aren't ignored, so a per-worktree config that isn't ignored would fail a submit. Both worktrees share one handproof database, and each submit is checked in the implementer's own worktree.
 

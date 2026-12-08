@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { type RepoPaths, loadConfig, resolveAgent, resolveRepo, runInit } from "./config.ts";
+import { type RepoPaths, loadConfig, resolveAgent, resolveRepo, resolveToolProfile, runInit } from "./config.ts";
 import { renderBrief } from "./render/markdown.ts";
 import { renderTask } from "./render/task.ts";
 import { TaskStatus } from "./schema/task.ts";
@@ -73,17 +73,23 @@ function cmdInit(env: NodeJS.ProcessEnv, cwd: string): number {
 }
 
 async function cmdServe(env: NodeJS.ProcessEnv, cwd: string): Promise<number> {
+  // First: an unknown profile fails before the repo, config or database are touched.
+  const tools = resolveToolProfile(env);
   const paths = resolveRepo({ cwd, env });
   const config = loadConfig(paths);
   const agent = resolveAgent(env);
   const opened = openService({ paths, config, agent });
   if (env.HANDPROOF_LOG_SIZES === "1") {
-    // stderr only: stdout carries the JSON-RPC stream.
-    const probe = createServer({ paths, config, agent, service: opened.service, tasks: opened.tasks });
-    const chars = await toolListChars(probe);
-    process.stderr.write(`handproof: tool list is ${chars} characters (about ${Math.ceil(chars / 4)} tokens at chars/4)\n`);
+    // stderr only: stdout carries the JSON-RPC stream. A failed probe must not stop serving.
+    try {
+      const probe = createServer({ paths, config, agent, service: opened.service, tasks: opened.tasks, tools });
+      const chars = await toolListChars(probe);
+      process.stderr.write(`handproof: tool list is ${chars} characters (about ${Math.ceil(chars / 4)} tokens at chars/4)\n`);
+    } catch (err) {
+      process.stderr.write(`handproof: could not measure tool list: ${err instanceof Error ? err.message : String(err)}\n`);
+    }
   }
-  const handle = serveStdio(() => createServer({ paths, config, agent, service: opened.service, tasks: opened.tasks }), {
+  const handle = serveStdio(() => createServer({ paths, config, agent, service: opened.service, tasks: opened.tasks, tools }), {
     onerror: (err) => {
       console.error(`handproof: ${err.message}`);
     },

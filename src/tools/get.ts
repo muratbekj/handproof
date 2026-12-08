@@ -10,7 +10,7 @@ const GetArgs = z.object({
   detail: z
     .enum(["brief", "full"])
     .optional()
-    .describe('"brief" (default) or "full" (adds the full document and every event)'),
+    .describe('"brief" (default) or "full"'),
 });
 
 export function registerGet(server: McpServer, service: HandoffService): void {
@@ -18,8 +18,7 @@ export function registerGet(server: McpServer, service: HandoffService): void {
     "handoff_get",
     {
       description:
-        "Get one handoff as { id, status, markdown }: the markdown brief has everything (goal, decisions, latest verification, timeline). " +
-        'Pass detail: "full" for the whole document and every event as well.',
+        'Get one handoff as { id, status, markdown }, the brief with everything an agent needs. detail: "full" adds the document and every event.',
       inputSchema: looseInput(GetArgs),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
