@@ -1,0 +1,271 @@
+{
+  "handoff": {
+    "kind": "implement",
+    "title": "Add token refresh to the auth middleware",
+    "goal": "Users can refresh an expired access token without signing in again, and every request keeps its session.",
+    "to": "implementer",
+    "priority": "normal",
+    "context": {
+      "summary": "The auth middleware currently rejects expired tokens with a 401 response and the client signs in again.",
+      "files": [
+        {
+          "path": "src/a.ts",
+          "why": "Module a holds part of the behaviour this handoff changes; read it before editing."
+        },
+        {
+          "path": "src/b.ts",
+          "why": "Module b holds part of the behaviour this handoff changes; read it before editing."
+        },
+        {
+          "path": "src/c.ts",
+          "why": "Module c holds part of the behaviour this handoff changes; read it before editing."
+        },
+        {
+          "path": "src/d.ts",
+          "why": "Module d holds part of the behaviour this handoff changes; read it before editing."
+        },
+        {
+          "path": "src/e.ts",
+          "why": "Module e holds part of the behaviour this handoff changes; read it before editing."
+        }
+      ],
+      "decisions": [
+        "Refresh tokens live in an httpOnly cookie, not in local storage.",
+        "Access tokens stay valid for 15 minutes; do not change the lifetime.",
+        "Reuse the existing session store; no new tables."
+      ],
+      "tried": [
+        {
+          "approach": "Added token refresh to the auth middleware: expired tokens are exchanged for a new pair using the refresh cookie.",
+          "outcome": "rejected: the refresh path skips the revocation check (commits: abc1234, def5678; files changed: 5)"
+        }
+      ],
+      "links": []
+    },
+    "constraints": [],
+    "scope": {
+      "allowed": [
+        "src/**"
+      ],
+      "forbidden": [
+        "src/secret/**"
+      ]
+    },
+    "acceptance": [
+      {
+        "id": "ac1",
+        "description": "An expired token can be refreshed and the request succeeds.",
+        "check": "alpha"
+      },
+      {
+        "id": "ac2",
+        "description": "A revoked refresh token is rejected with 401.",
+        "check": "beta"
+      },
+      {
+        "id": "ac3",
+        "description": "Types are consistent across the middleware.",
+        "check": "gamma"
+      },
+      {
+        "id": "ac4",
+        "description": "The refresh path is documented in a code comment."
+      },
+      {
+        "id": "ac5",
+        "description": "No unrelated files are changed."
+      }
+    ],
+    "id": "h_01JC0000000000000000000056",
+    "schemaVersion": 1,
+    "status": "open",
+    "from": {
+      "name": "planner",
+      "harness": "claude-code"
+    },
+    "repo": {
+      "root": "/repo",
+      "branch": "main",
+      "baseCommit": "0123456789abcdef",
+      "preexisting": []
+    },
+    "claim": null,
+    "result": null,
+    "createdAt": "2026-11-03T00:00:00.000Z",
+    "updatedAt": "2026-11-03T00:00:00.000Z"
+  },
+  "events": [
+    {
+      "seq": 1,
+      "handoffId": "h_01JC0000000000000000000056",
+      "at": "2026-11-03T12:00:00.000Z",
+      "actor": "planner",
+      "type": "created",
+      "data": {
+        "title": "Add token refresh to the auth middleware",
+        "kind": "implement",
+        "to": "implementer"
+      }
+    },
+    {
+      "seq": 2,
+      "handoffId": "h_01JC0000000000000000000056",
+      "at": "2026-11-03T12:01:00.000Z",
+      "actor": "implementer",
+      "type": "claimed",
+      "data": {}
+    },
+    {
+      "seq": 3,
+      "handoffId": "h_01JC0000000000000000000056",
+      "at": "2026-11-03T12:02:00.000Z",
+      "actor": "implementer",
+      "type": "updated",
+      "data": {
+        "note": "Read the middleware; starting on the refresh path."
+      }
+    },
+    {
+      "seq": 4,
+      "handoffId": "h_01JC0000000000000000000056",
+      "at": "2026-11-03T12:03:00.000Z",
+      "actor": "implementer",
+      "type": "submitted",
+      "data": {
+        "summary": "Added token refresh to the auth middleware: expired tokens are exchanged for a new pair using the refresh cookie.",
+        "commits": [
+          "abc1234def5678"
+        ]
+      }
+    },
+    {
+      "seq": 5,
+      "handoffId": "h_01JC0000000000000000000056",
+      "at": "2026-11-03T12:03:00.000Z",
+      "actor": "system",
+      "type": "changes_requested",
+      "data": {
+        "verification": {
+          "at": "2026-11-03T12:03:00.000Z",
+          "by": "system",
+          "passed": false,
+          "checks": [
+            {
+              "name": "alpha",
+              "passed": true,
+              "exitCode": 0,
+              "signal": null,
+              "timedOut": false,
+              "truncated": false,
+              "durationMs": 120,
+              "logPath": ".handproof/runs/h_01JC0000000000000000000056/2026-11-03T12-03-00-000Z-alpha.log",
+              "outputTail": ""
+            },
+            {
+              "name": "beta",
+              "passed": false,
+              "exitCode": 1,
+              "signal": null,
+              "timedOut": false,
+              "truncated": false,
+              "durationMs": 120,
+              "logPath": ".handproof/runs/h_01JC0000000000000000000056/2026-11-03T12-03-00-000Z-beta.log",
+              "outputTail": ""
+            },
+            {
+              "name": "gamma",
+              "passed": true,
+              "exitCode": 0,
+              "signal": null,
+              "timedOut": false,
+              "truncated": false,
+              "durationMs": 120,
+              "logPath": ".handproof/runs/h_01JC0000000000000000000056/2026-11-03T12-03-00-000Z-gamma.log",
+              "outputTail": ""
+            }
+          ],
+          "scope": {
+            "base": "0123456789abcdef0123456789abcdef01234567",
+            "usedMergeBase": false,
+            "files": [
+              "src/a.ts",
+              "src/b.ts",
+              "src/c.ts",
+              "src/d.ts",
+              "src/e.ts"
+            ],
+            "ignored": [],
+            "violations": [],
+            "stats": [
+              {
+                "path": "src/a.ts",
+                "added": 12,
+                "removed": 3
+              },
+              {
+                "path": "src/b.ts",
+                "added": 12,
+                "removed": 3
+              },
+              {
+                "path": "src/c.ts",
+                "added": 12,
+                "removed": 3
+              },
+              {
+                "path": "src/d.ts",
+                "added": 12,
+                "removed": 3
+              },
+              {
+                "path": "src/e.ts",
+                "added": 12,
+                "removed": 3
+              }
+            ]
+          },
+          "criteria": [
+            {
+              "id": "ac1",
+              "met": true,
+              "source": "check",
+              "check": "alpha"
+            },
+            {
+              "id": "ac2",
+              "met": false,
+              "source": "check",
+              "check": "beta"
+            },
+            {
+              "id": "ac3",
+              "met": true,
+              "source": "check",
+              "check": "gamma"
+            },
+            {
+              "id": "ac4",
+              "met": true,
+              "source": "self"
+            },
+            {
+              "id": "ac5",
+              "met": true,
+              "source": "self"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "seq": 6,
+      "handoffId": "h_01JC0000000000000000000056",
+      "at": "2026-11-03T12:04:00.000Z",
+      "actor": "planner",
+      "type": "rejected",
+      "data": {
+        "reason": "the refresh path skips the revocation check"
+      }
+    }
+  ]
+}

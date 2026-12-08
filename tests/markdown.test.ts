@@ -44,14 +44,17 @@ describe("renderBrief", () => {
     const dataClose = headingIndex(md, "</handoff-data>");
     const timeline = headingIndex(md, "## Timeline");
 
-    expect(title).toBeLessThan(notice);
+    const verification = headingIndex(md, "## Verification");
+    // Run C (§10.4.5): Verification moves above the data block; Goal, Decisions, Tried lead it.
+    expect(title).toBeLessThan(verification);
+    expect(verification).toBeLessThan(notice);
     expect(notice).toBeLessThan(dataOpen);
     expect(dataOpen).toBeLessThan(goal);
-    expect(goal).toBeLessThan(context);
-    expect(context).toBeLessThan(files);
-    expect(files).toBeLessThan(decisions);
+    expect(goal).toBeLessThan(decisions);
     expect(decisions).toBeLessThan(tried);
-    expect(tried).toBeLessThan(links);
+    expect(tried).toBeLessThan(context);
+    expect(context).toBeLessThan(files);
+    expect(files).toBeLessThan(links);
     expect(links).toBeLessThan(constraints);
     expect(constraints).toBeLessThan(scope);
     expect(scope).toBeLessThan(acceptance);

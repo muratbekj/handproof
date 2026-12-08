@@ -127,7 +127,7 @@ describe("MCP verify tools and CLI review (PLAN Step 6)", () => {
     }
   });
 
-  test("changes_requested brief shows Verification after handoff-data with violation line", async () => {
+  test("changes_requested brief shows Verification before handoff-data with violation line", async () => {
     const repo = tmpRepo();
     try {
       await withClients(repo, async ({ planner, cursor }) => {
@@ -151,7 +151,9 @@ describe("MCP verify tools and CLI review (PLAN Step 6)", () => {
         const resultHeading = md.indexOf("## Result");
         expect(resultHeading).toBeGreaterThan(0);
         expect(dataClose).toBeGreaterThan(resultHeading);
-        expect(verification).toBeGreaterThan(dataClose);
+        // Run C (§10.4.5): the Verification section sits above the data block.
+        expect(verification).toBeGreaterThan(-1);
+        expect(verification).toBeLessThan(md.indexOf("<handoff-data"));
         expect(md).toContain("**Passed:** no");
         expect(md).toContain("- `package.json` — outside src/auth/**");
       });

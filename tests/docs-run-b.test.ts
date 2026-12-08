@@ -80,7 +80,21 @@ describe("AC44: HANDPROOF_TOOLS documentation", () => {
     const prompts = section("Prompts");
     expect(prompts).not.toBe("");
     for (const profile of ["implementer", "planner", "handoff"]) expect(prompts).toContain(profile);
-    for (const p of ["create", "pickup", "review"]) expect(rowStarting(prompts, `\`${p}\``) || prompts).toContain(p);
+    // Run B REVIEW #5: assert each prompt's own profile row (first table), not the whole section.
+    const want: Record<string, { in: string[]; out: string[]; tools: string[] }> = {
+      create: { in: ["all", "handoff", "planner"], out: ["implementer"], tools: ["handoff_create"] },
+      pickup: { in: ["all", "handoff", "implementer"], out: ["planner"], tools: ["handoff_claim", "handoff_submit"] },
+      review: { in: ["all", "handoff", "planner"], out: ["implementer"], tools: ["handoff_list", "handoff_get", "handoff_review"] },
+    };
+    for (const [p, w] of Object.entries(want)) {
+      const r = rowStarting(prompts, `\`${p}\``);
+      expect(r).not.toBe("");
+      const cells = r.split("|").map((c) => c.trim());
+      const registered = cells[2] ?? "";
+      for (const prof of w.in) expect(registered).toContain(`\`${prof}\``);
+      for (const prof of w.out) expect(registered).not.toContain(`\`${prof}\``);
+      for (const t of w.tools) expect(cells[3] ?? "").toContain(t);
+    }
     for (const cmd of ["/handproof-create", "/handproof-pickup", "/handproof-review"]) expect(prompts).toContain(cmd);
     for (const tool of ["handoff_create", "handoff_claim", "handoff_submit", "handoff_list", "handoff_get", "handoff_review"]) {
       expect(prompts).toContain(tool);
