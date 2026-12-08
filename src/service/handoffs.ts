@@ -8,6 +8,7 @@ import type { AgentRef, Handoff, Kind, Priority, Status } from "../schema/handof
 import { parseHandoffInput } from "../schema/rules.ts";
 import { isBusy } from "../store/db.ts";
 import type { HandoffEvent, HandoffRepo, NewEvent, StatePatch } from "../store/repo.ts";
+import { latestVerification } from "../render/markdown.ts";
 import { transition } from "./lifecycle.ts";
 import { type PruneOptions, type PruneReport, pruneLogs } from "./prune.ts";
 import { rolesFor } from "./roles.ts";
@@ -54,22 +55,40 @@ export interface ListOptions {
   offset?: number;
 }
 
+const REJECT_COMMITS_MAX = 10;
+
+/** ` (commits: abc1234, def5678; files changed: 3)`, or "" when there is nothing to say. */
+function rejectSuffix(h: Handoff, events: HandoffEvent[]): string {
+  const parts: string[] = [];
+  const commits = (h.result?.commits ?? []).map((c) => c.slice(0, 7));
+  if (commits.length > 0) {
+    const shown = commits.slice(0, REJECT_COMMITS_MAX).join(", ");
+    const more = commits.length > REJECT_COMMITS_MAX ? `, +${commits.length - REJECT_COMMITS_MAX} more` : "";
+    parts.push(`commits: ${shown}${more}`);
+  }
+  const v = latestVerification(events.filter((e) => e.type === "verified"));
+  if (v !== null) parts.push(`files changed: ${v.scope.files.length}`);
+  return parts.length === 0 ? "" : ` (${parts.join("; ")})`;
+}
+
 export const SUMMARY_MAX = 4000;
 export const COMMITS_MAX = 50;
 
 /** Structure of a submit request; acceptance coverage is checked against the handoff separately. */
 export const SubmitInputSchema = z.object({
   summary: z.string().describe(`What you did (1–${SUMMARY_MAX} chars)`),
-  commits: z.array(z.string()).max(COMMITS_MAX).optional().describe(`Commit shas (at most ${COMMITS_MAX})`),
+  commits: z.array(z.string()).max(COMMITS_MAX).optional().describe("Commit shas"),
   criteria: z
     .array(
       z.object({
-        id: z.string().describe("Acceptance criterion id, e.g. ac1"),
+        id: z.string(),
         met: z.boolean(),
         note: z.string().max(2000).optional(),
       }),
     )
     .describe("One entry per acceptance criterion id"),
+  next_step: z.string().min(1).max(300).optional(),
+  open_questions: z.array(z.string().min(1).max(200)).max(5).optional(),
 });
 export type SubmitInput = z.infer<typeof SubmitInputSchema>;
 
@@ -329,6 +348,8 @@ export function createHandoffService(deps: ServiceDeps): HandoffService & Handof
     const secrets = secretError([
       ...scanSecrets(parsed.data.summary, ["summary"]),
       ...scanSecrets(parsed.data.criteria, ["criteria"]),
+      ...scanSecrets(parsed.data.next_step, ["next_step"]),
+      ...scanSecrets(parsed.data.open_questions, ["open_questions"]),
     ]);
     return secrets === null ? ok(parsed.data) : fail(secrets);
   };
@@ -547,7 +568,11 @@ export function createHandoffService(deps: ServiceDeps): HandoffService & Handof
           }
           const checked = parseSubmit(h, raw);
           if (!checked.ok) return checked;
-          const { summary, criteria } = checked.value;
+          const { summary, criteria, next_step, open_questions } = checked.value;
+          const extra = {
+            ...(next_step !== undefined ? { nextStep: next_step } : {}),
+            ...(open_questions !== undefined ? { openQuestions: open_questions } : {}),
+          };
           const commits = checked.value.commits ?? [];
           // Same on-disk config the verification will load, so the deadline covers its timeouts.
           const timeoutSec = checksTimeoutSec(h, loadConfig(paths));
@@ -556,10 +581,10 @@ export function createHandoffService(deps: ServiceDeps): HandoffService & Handof
             ...h,
             status: t.to,
             claim: h.claim === null ? null : { ...h.claim, leaseUntil: deadline },
-            result: { summary, commits, criteria },
+            result: { summary, commits, criteria, ...extra },
             updatedAt: at,
           };
-          const ev: NewEvent = { at, actor: agent.name, type: "submitted", data: { summary, commits, deadline } };
+          const ev: NewEvent = { at, actor: agent.name, type: "submitted", data: { summary, commits, deadline, ...extra } };
           if (repo.transitionState(id, expectOf(h), { status: next.status, claim: next.claim, updatedAt: at, doc: next }, ev)) {
             submitted = next;
           }
@@ -655,7 +680,7 @@ export function createHandoffService(deps: ServiceDeps): HandoffService & Handof
               result: null,
               context: {
                 ...h.context,
-                tried: [...h.context.tried, { approach: h.result?.summary ?? "", outcome: `rejected: ${why}` }],
+                tried: [...h.context.tried, { approach: h.result?.summary ?? "", outcome: `rejected: ${why}${rejectSuffix(h, repo.events(id))}` }],
               },
               updatedAt: at,
             };
