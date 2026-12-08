@@ -56,7 +56,7 @@ describe("demo script e2e (PLAN Step 7)", () => {
           scope: { allowed: ["src/auth/**"], forbidden: [] },
         };
         const created = await planner.callTool({ name: "handoff_create", arguments: createInput });
-        const id = (structured(created).handoff as { id: string }).id;
+        const id = structured(created).id as string;
 
         await cursor.callTool({ name: "handoff_claim", arguments: { id } });
         fs.mkdirSync(path.join(repo.dir, "src", "auth"), { recursive: true });
@@ -91,7 +91,7 @@ describe("demo script e2e (PLAN Step 7)", () => {
           arguments: { id, decision: "accept" },
         });
         expect(accepted.isError).not.toBe(true);
-        expect((structured(accepted).handoff as { status: string }).status).toBe("done");
+        expect(structured(accepted)).toEqual({ id, status: "done" });
 
         const events = plannerCtx.handle.repo.events(id).map((e) => e.type);
         expect(events).toEqual([

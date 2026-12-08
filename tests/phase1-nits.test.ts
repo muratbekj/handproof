@@ -237,6 +237,7 @@ describe("Phase 1 review nits (PLAN Step 0)", () => {
       const stub: HandoffService = {
         create: () => ({ ok: false, error: { error: "not_implemented", message: "stub" } }),
         list: () => ({ ok: false, error: { error: "not_implemented", message: "stub" } }),
+        listPage: () => ({ ok: false, error: { error: "not_implemented", message: "stub" } }),
         get: () => ({
           ok: false,
           error: {

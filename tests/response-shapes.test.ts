@@ -475,8 +475,9 @@ describe("version, README and descriptions (AC18, AC28)", () => {
     const schema = (n: string) =>
       (tools.find((t) => t.name === n)?.inputSchema as { properties?: Record<string, { description?: string }> })
         .properties?.detail?.description;
-    expect(schema("handoff_get")).toBe('"brief" (default) or "full" (adds the full document and every event)');
-    expect(schema("task_get")).toBe('"brief" (default) or "full" (adds the full document and every event)');
+    // 0.3.0 run B tier 2 (§9.3.6): the get/task_get detail text is shorter.
+    expect(schema("handoff_get")).toBe('"brief" (default) or "full"');
+    expect(schema("task_get")).toBe('"brief" (default) or "full"');
     const sv = '"summary" (default: passed checks without output, failed checks with the last 1500 characters) or "full"';
     expect(schema("handoff_submit")).toBe(sv);
     expect(schema("handoff_verify")).toBe(sv);

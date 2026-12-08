@@ -110,7 +110,7 @@ describe("MCP verify tools and CLI review (PLAN Step 6)", () => {
           name: "handoff_create",
           arguments: demoHandoffInput(),
         });
-        const id = (structured(created).handoff as { id: string }).id;
+        const id = structured(created).id as string;
         await cursor.callTool({ name: "handoff_claim", arguments: { id } });
         const submit = await cursor.callTool({
           name: "handoff_submit",
@@ -135,7 +135,7 @@ describe("MCP verify tools and CLI review (PLAN Step 6)", () => {
           name: "handoff_create",
           arguments: demoHandoffInput(),
         });
-        const id = (structured(created).handoff as { id: string }).id;
+        const id = structured(created).id as string;
         await cursor.callTool({ name: "handoff_claim", arguments: { id } });
         fs.mkdirSync(path.join(repo.dir, "src", "auth"), { recursive: true });
         fs.writeFileSync(path.join(repo.dir, "src", "auth", "ok.txt"), "ok\n");

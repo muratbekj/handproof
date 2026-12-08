@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { BUN } from "./helpers/bun";
 import { testEnv } from "./helpers/env";
@@ -127,6 +129,49 @@ describe("scripts/measure-tokens.ts", () => {
       const size = (kind: "verbose" | "quiet", step: string): number =>
         rep.lifecycles[kind].find((x) => x.step === step)?.structuredChars ?? 0;
       expect(size("verbose", "submit_failed")).toBeGreaterThan(size("quiet", "submit_failed"));
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe("AC45b: measure script headers and temp dirs", () => {
+  const leftovers = (): string[] =>
+    fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith("handproof-measure-"));
+
+  test(
+    "table headers contain chars/4, the tool-list header names neither verbose nor quiet, and no temp dir is left",
+    async () => {
+      const before = new Set(leftovers());
+      const r = await measure([]);
+      expect(r.code).toBe(0);
+      const headers = r.out.split("\n").filter((l) => l.includes("chars/4"));
+      // one tool-list header and one per lifecycle table
+      expect(headers.length).toBeGreaterThanOrEqual(3);
+      const toolHeader = headers.find((l) => /tool list/i.test(l));
+      expect(toolHeader).toBeDefined();
+      expect(toolHeader).not.toMatch(/verbose|quiet/i);
+      expect(headers.filter((l) => /verbose/i.test(l))).toHaveLength(1);
+      expect(headers.filter((l) => /quiet/i.test(l))).toHaveLength(1);
+      expect(headers.some((l) => /Lifecycle, verbose checks \(structured content characters; tokens = chars\/4, rounded up\)/.test(l))).toBe(true);
+      expect(headers.some((l) => /Lifecycle, quiet checks \(structured content characters; tokens = chars\/4, rounded up\)/.test(l))).toBe(true);
+      expect(headers.some((l) => l.includes("(characters; tokens = chars/4, rounded up)"))).toBe(true);
+      // handproof-measure-* and handproof-measure-flags-* directories are removed at exit
+      expect(leftovers().filter((n) => !before.has(n))).toEqual([]);
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "--json run leaves no temp dir either, and every lifecycle row has textChars = structuredChars (AC45)",
+    async () => {
+      const before = new Set(leftovers());
+      const r = await measure(["--json"]);
+      expect(r.code).toBe(0);
+      const rep = JSON.parse(r.out) as Report;
+      expect(leftovers().filter((n) => !before.has(n))).toEqual([]);
+      for (const kind of ["verbose", "quiet"] as const) {
+        for (const row of rep.lifecycles[kind]) expect(row.textChars).toBe(row.structuredChars);
+      }
     },
     TIMEOUT_MS,
   );
