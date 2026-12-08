@@ -95,6 +95,31 @@ function ignoredOf(v: Verification): string[] {
   return Array.isArray(ignored) ? ignored.filter((p): p is string => typeof p === "string") : [];
 }
 
+/** Paths in the Verification section sit above the data block: keep each on one line. */
+function oneLine(s: string): string {
+  return s.replace(/[\r\n]+/g, " ");
+}
+
+const STATS_ROWS_MAX = 30;
+
+function statsBlock(v: Verification): string[] {
+  const stats = v.scope.stats;
+  if (!Array.isArray(stats) || stats.length === 0) return [];
+  let added = 0;
+  let removed = 0;
+  for (const s of stats) {
+    if (s.added !== null && s.removed !== null) {
+      added += s.added;
+      removed += s.removed;
+    }
+  }
+  const rows = stats
+    .slice(0, STATS_ROWS_MAX)
+    .map((s) => `- ${code(oneLine(s.path))} ${s.added === null || s.removed === null ? "bin" : `+${s.added} -${s.removed}`}`);
+  if (stats.length > STATS_ROWS_MAX) rows.push(`- and ${stats.length - STATS_ROWS_MAX} more`);
+  return [`**Files changed (${stats.length}, +${added} -${removed}):**`, ...rows, ""];
+}
+
 function yesNo(b: boolean): string {
   return b ? "yes" : "no";
 }
@@ -109,7 +134,7 @@ function verificationBody(v: Verification | null, pruned: ReadonlySet<string>): 
     lines.push("| check | passed | exit | timed out | log |", "| --- | --- | --- | --- | --- |");
     for (const c of v.checks) {
       const exit = c.error ?? (c.exitCode === null ? (c.signal ?? "—") : String(c.exitCode));
-      const log = c.logPath === null ? "—" : pruned.has(c.logPath) ? "log pruned" : code(c.logPath);
+      const log = c.logPath === null ? "—" : pruned.has(c.logPath) ? "log pruned" : code(oneLine(c.logPath));
       lines.push(`| ${cell(c.name)} | ${yesNo(c.passed)} | ${cell(exit)} | ${yesNo(c.timedOut)} | ${log} |`);
     }
   }
@@ -119,10 +144,11 @@ function verificationBody(v: Verification | null, pruned: ReadonlySet<string>): 
   } else {
     lines.push(`**Scope:** base ${v.scope.base.slice(0, 12)}${v.scope.usedMergeBase ? " (merge-base fallback)" : ""}`);
   }
-  lines.push(list(v.scope.violations.map((x) => `${code(x.path)} — ${esc(x.rule)}`)), "");
+  lines.push(list(v.scope.violations.map((x) => `${code(oneLine(x.path))} — ${esc(x.rule)}`)), "");
+  lines.push(...statsBlock(v));
   const ignored = ignoredOf(v);
   if (ignored.length > 0) {
-    lines.push("**Ignored (unchanged since create):**", list(ignored.map(code)), "");
+    lines.push("**Ignored (unchanged since create):**", list(ignored.map((p) => code(oneLine(p)))), "");
   }
   lines.push(
     list(
@@ -142,12 +168,16 @@ export function renderBrief(h: Handoff, events: HandoffEvent[]): string {
   const task = h.task === undefined ? "" : ` · **Task:** ${code(h.task)}`;
   const repoLine = `**Repo:** ${esc(h.repo.branch)} @ ${h.repo.baseCommit.slice(0, 12)}${claimed}${task}`;
 
+  const nextStep = h.result?.nextStep;
+  const questions = h.result?.openQuestions ?? [];
   const data = [
     section("Goal", esc(h.goal)),
-    section("Context", esc(h.context.summary)),
-    section("Files", list(h.context.files.map((f) => `${code(f.path)}: ${esc(f.why)}`))),
     section("Decisions", list(h.context.decisions.map(esc))),
     section("Tried", list(h.context.tried.map((t) => `${esc(t.approach)} → ${esc(t.outcome)}`))),
+    ...(nextStep !== undefined ? [section("Next step", esc(nextStep))] : []),
+    ...(questions.length > 0 ? [section("Open questions", list(questions.map(esc)))] : []),
+    section("Context", esc(h.context.summary)),
+    section("Files", list(h.context.files.map((f) => `${code(f.lines === undefined ? f.path : `${f.path}:${f.lines}`)}: ${esc(f.why)}`))),
     section("Links", list(h.context.links.map(esc))),
     section("Constraints", list(h.constraints.map(esc))),
     section("Scope", scopeBody(h)),
@@ -161,8 +191,8 @@ export function renderBrief(h: Handoff, events: HandoffEvent[]): string {
   return [
     `# ${esc(h.title)}`,
     `${meta}\n${repoLine}`,
-    wrapUntrusted(h.id, data.join("\n\n")),
     section("Verification", verificationBody(latestVerification(events), prunedPaths(events))),
+    wrapUntrusted(h.id, data.join("\n\n")),
     section("Timeline", timeline),
   ].join("\n\n");
 }

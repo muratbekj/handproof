@@ -141,8 +141,12 @@ export const CheckDef = z.object({
 });
 export type CheckDef = z.infer<typeof CheckDef>;
 
+/** Characters of rendered brief above which create warns (about 2,000 tokens at chars/4). */
+export const DEFAULT_BRIEF_CHAR_WARN = 8000;
+
 export const ConfigSchema = z.object({
   leaseMinutes: z.number().int().positive().default(30),
+  briefCharWarn: z.number().int().positive().optional(),
   checks: z.record(CheckName, CheckDef).default({}),
 });
 export type Config = z.infer<typeof ConfigSchema>;

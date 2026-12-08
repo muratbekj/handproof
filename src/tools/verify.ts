@@ -17,8 +17,7 @@ export function registerVerify(server: McpServer, service: HandoffService): void
     "handoff_verify",
     {
       description:
-        "Re-run a handoff's checks and scope diff without changing its status (claimant, creator or human); may take minutes. " +
-        'detail: "full" returns check output untrimmed.',
+        "Re-run a handoff's checks and scope diff without changing its status (claimant, creator or human); may take minutes.",
       inputSchema: looseInput(VerifyArgs),
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },

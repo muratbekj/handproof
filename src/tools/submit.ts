@@ -18,7 +18,7 @@ export function registerSubmit(server: McpServer, service: HandoffService): void
     {
       description:
         "Submit your work on a handoff you hold. Runs the checks and a scope diff (may take minutes); the handoff ends verified or changes_requested. " +
-        'Full check logs are at logPath; detail: "full" returns them untrimmed.',
+        "Full check logs are at logPath.",
       inputSchema: looseInput(SubmitArgs),
       annotations: { destructiveHint: false, openWorldHint: false },
     },

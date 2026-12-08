@@ -36,7 +36,9 @@ export const HandoffInput = z.object({
   priority: Priority.default("normal"),
   context: z.object({
     summary: z.string().min(40),
-    files: z.array(z.object({ path: z.string(), why: z.string() })).max(30),
+    files: z
+      .array(z.object({ path: z.string(), why: z.string(), lines: z.string().optional().describe("Line range, e.g. 120-180") }))
+      .max(30),
     decisions: z.array(z.string()).default([]), // fixed, don't revisit
     tried: z.array(z.object({ approach: z.string(), outcome: z.string() })).default([]),
     links: z.array(z.url()).default([]),
@@ -50,7 +52,7 @@ export const HandoffInput = z.object({
     .string()
     .regex(TASK_ID_RE, "expected a task id like t_01JC…")
     .optional()
-    .describe("Task this handoff belongs to (t_…); optional"),
+    .describe("Linked task id"),
   acceptance: z
     .array(
       z.object({
@@ -91,6 +93,8 @@ export const Handoff = HandoffInput.extend({
       summary: z.string(),
       commits: z.array(z.string()),
       criteria: z.array(z.object({ id: z.string(), met: z.boolean(), note: z.string().optional() })),
+      nextStep: z.string().optional(),
+      openQuestions: z.array(z.string()).optional(),
     })
     .nullable(),
   createdAt: z.iso.datetime(),

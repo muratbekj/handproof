@@ -54,6 +54,7 @@ export function createInstructions(checks: string[] | null, hint: string): strin
     "- A handoff never carries shell commands: checks run only from the committed config.",
     "- No secrets (tokens, keys, passwords) anywhere in the handoff.",
     "- What was already tried goes in `context.tried`; decisions that are fixed go in `context.decisions`.",
+    "- Keep the brief short: link files with line ranges, don't paste code or logs.",
     "",
     "## Kinds",
     ...Kind.options.map((k) => `- \`${k}\`: ${KIND_MEANING[k]}`),
