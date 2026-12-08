@@ -168,12 +168,16 @@ export function renderBrief(h: Handoff, events: HandoffEvent[]): string {
   const task = h.task === undefined ? "" : ` · **Task:** ${code(h.task)}`;
   const repoLine = `**Repo:** ${esc(h.repo.branch)} @ ${h.repo.baseCommit.slice(0, 12)}${claimed}${task}`;
 
+  const nextStep = h.result?.nextStep;
+  const questions = h.result?.openQuestions ?? [];
   const data = [
     section("Goal", esc(h.goal)),
-    section("Context", esc(h.context.summary)),
-    section("Files", list(h.context.files.map((f) => `${code(f.lines === undefined ? f.path : `${f.path}:${f.lines}`)}: ${esc(f.why)}`))),
     section("Decisions", list(h.context.decisions.map(esc))),
     section("Tried", list(h.context.tried.map((t) => `${esc(t.approach)} → ${esc(t.outcome)}`))),
+    ...(nextStep !== undefined ? [section("Next step", esc(nextStep))] : []),
+    ...(questions.length > 0 ? [section("Open questions", list(questions.map(esc)))] : []),
+    section("Context", esc(h.context.summary)),
+    section("Files", list(h.context.files.map((f) => `${code(f.lines === undefined ? f.path : `${f.path}:${f.lines}`)}: ${esc(f.why)}`))),
     section("Links", list(h.context.links.map(esc))),
     section("Constraints", list(h.constraints.map(esc))),
     section("Scope", scopeBody(h)),
@@ -187,8 +191,8 @@ export function renderBrief(h: Handoff, events: HandoffEvent[]): string {
   return [
     `# ${esc(h.title)}`,
     `${meta}\n${repoLine}`,
-    wrapUntrusted(h.id, data.join("\n\n")),
     section("Verification", verificationBody(latestVerification(events), prunedPaths(events))),
+    wrapUntrusted(h.id, data.join("\n\n")),
     section("Timeline", timeline),
   ].join("\n\n");
 }
