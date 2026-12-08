@@ -171,8 +171,8 @@ Rules the server enforces:
 | `handoff_update` | the claimant | Adds a progress note and renews the lease |
 | `handoff_release` | the claimant | Gives it back: → `open` |
 | `handoff_cancel` | the creator or a human | `open` → `cancelled` (final) |
-| `handoff_submit` | the claimant | Records the result and runs verification: → `verified` or `changes_requested` |
-| `handoff_verify` | the claimant, the creator or a human | Re-runs verification and logs it; never changes status |
+| `handoff_submit` | the claimant | Records the result and runs verification: → `verified` or `changes_requested`. Passed checks come back without output, failed checks with their last 1500 characters (the full log is at `logPath`); `detail: "full"` returns every tail untrimmed |
+| `handoff_verify` | the claimant, the creator or a human | Re-runs verification and logs it; never changes status. Same `detail` as `handoff_submit` |
 | `handoff_review` | the creator or a human | `verified` → `done` (accept) or → `open` (reject, with a reason that is added to `context.tried`) |
 | `task_create` | any agent | A new task (`goal`, `risk` low or normal) in `new`; the caller becomes its lead |
 | `task_transition` | the task's creator | One lead move with its payload (see [Tasks](#tasks)); replies with the next allowed moves |
@@ -245,6 +245,8 @@ Check logs grow with every verification run, up to 1 MiB per check run, under `.
 
 - **`handoff_get`** returns `{ id, status, markdown }`. The markdown brief already holds the handoff and its timeline. Pass `detail: "full"` for the 0.2 shape `{ handoff, events, markdown }`.
 - **`task_get`** returns `{ id, status, markdown }`. Pass `detail: "full"` for `{ task, events, handoffs, markdown }`.
+- **`handoff_submit` and `handoff_verify`** return a trimmed verification: a passed check has `outputTail: ""`, a failed check keeps its last 1500 characters behind a `[handproof] last 1500 characters shown; full output in logPath` line. Pass `detail: "full"` to get every tail untrimmed. The log files under `.handproof/runs/` always hold the whole output.
+- **Stored events** (`verified`, `changes_requested`, `verification`) are now written in the trimmed form, so briefs and timelines are shorter. Events are append-only: rows written by 0.2 keep their long tails, and every reader accepts both. `detail: "full"` returns the untrimmed result of that run only; it is not stored.
 
 ## Security
 

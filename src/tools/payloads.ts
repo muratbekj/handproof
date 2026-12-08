@@ -3,12 +3,12 @@ import { workRules } from "../render/work.ts";
 import type { Handoff } from "../schema/handoff.ts";
 import { toSummary } from "../service/handoffs.ts";
 import type { HandoffEvent } from "../store/repo.ts";
+import { trimVerification } from "../verify/trim.ts";
 import type { Verification } from "../verify/verify.ts";
 
 /**
  * Response builders shared by the tools and `handproof stats`, so measured sizes match real responses.
- * The `detail` parameter of submit and verify is part of the final signature; it has no effect until step 6.
- */
+ *  */
 export type GetDetail = "brief" | "full";
 export type VerifyDetail = "summary" | "full";
 
@@ -23,10 +23,11 @@ export function claimPayload(h: Handoff, events: HandoffEvent[], leaseMinutes: n
   return { handoff: h, markdown: `${renderBrief(h, events)}\n\n${workRules(h, leaseMinutes)}` };
 }
 
-export function submitPayload(h: Handoff, v: Verification, _detail?: VerifyDetail): Record<string, unknown> {
-  return { handoff: toSummary(h), verification: v };
+/** summary (default): checks trimmed with trimVerification. full: the untrimmed verification of this run. */
+export function submitPayload(h: Handoff, v: Verification, detail: VerifyDetail = "summary"): Record<string, unknown> {
+  return { handoff: toSummary(h), verification: detail === "full" ? v : trimVerification(v) };
 }
 
-export function verifyPayload(v: Verification, _detail?: VerifyDetail): Record<string, unknown> {
-  return { verification: v };
+export function verifyPayload(v: Verification, detail: VerifyDetail = "summary"): Record<string, unknown> {
+  return { verification: detail === "full" ? v : trimVerification(v) };
 }

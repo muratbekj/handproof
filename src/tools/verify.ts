@@ -5,7 +5,12 @@ import { HandoffId, looseInput, parseArgs } from "./input.ts";
 import { verifyPayload } from "./payloads.ts";
 import { fromResult, safelyAsync, toolErr } from "./result.ts";
 
-const VerifyArgs = z.object({ id: HandoffId });
+const Detail = z
+  .enum(["summary", "full"])
+  .optional()
+  .describe('"summary" (default: passed checks without output, failed checks with the last 1500 characters) or "full"');
+
+const VerifyArgs = z.object({ id: HandoffId, detail: Detail });
 
 export function registerVerify(server: McpServer, service: HandoffService): void {
   server.registerTool(
@@ -13,7 +18,8 @@ export function registerVerify(server: McpServer, service: HandoffService): void
     {
       description:
         "Re-run a handoff's checks and scope diff on demand without changing its status (claimant, creator or human). " +
-        "Runs the checks, so it may take minutes.",
+        "Runs the checks, so it may take minutes. Passed checks come back without output and failed checks with their last 1500 characters; " +
+        'pass detail: "full" for every tail untrimmed.',
       inputSchema: looseInput(VerifyArgs),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -21,7 +27,7 @@ export function registerVerify(server: McpServer, service: HandoffService): void
       safelyAsync("handoff_verify", async () => {
         const args = parseArgs(VerifyArgs, raw);
         if (!args.ok) return toolErr(args.error);
-        return fromResult(await service.verify(args.value.id), (v) => verifyPayload(v.verification));
+        return fromResult(await service.verify(args.value.id), (v) => verifyPayload(v.verification, args.value.detail));
       }),
   );
 }
