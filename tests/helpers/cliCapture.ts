@@ -65,11 +65,17 @@ export async function captureStdoutStderr(
     errChunks.push(typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk));
     return true;
   };
+  const origConsole = console.error;
+  // The CLI prints errors with console.error, which does not go through process.stderr.write.
+  console.error = (...args: unknown[]): void => {
+    errChunks.push(`${args.map(formatArg).join(" ")}\n`);
+  };
   try {
     const code = await fn();
     return { code, out: outChunks.join(""), err: errChunks.join("") };
   } finally {
     process.stdout.write = origOut;
     process.stderr.write = origErr;
+    console.error = origConsole;
   }
 }

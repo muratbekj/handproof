@@ -107,7 +107,7 @@ describe("task MCP tools", () => {
     const hid = (h.body.handoff as { id: string; task: string }).id;
     expect((h.body.handoff as { task: string }).task).toBe(id);
 
-    const got = await call(c, "task_get", { id });
+    const got = await call(c, "task_get", { id, detail: "full" });
     expect((got.body.handoffs as { id: string }[]).map((x) => x.id)).toEqual([hid]);
     const md = String(got.body.markdown);
     expect(md).toContain("Approach: token bucket");
