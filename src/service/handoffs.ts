@@ -1,4 +1,4 @@
-import { type Config, type RepoPaths, loadConfig } from "../config.ts";
+import { type Config, DEFAULT_BRIEF_CHAR_WARN, type RepoPaths, loadConfig } from "../config.ts";
 import { isHandoffsError } from "../errors.ts";
 import type { GitInfo } from "../git.ts";
 import { newHandoffId } from "../ids.ts";
@@ -8,7 +8,7 @@ import type { AgentRef, Handoff, Kind, Priority, Status } from "../schema/handof
 import { parseHandoffInput } from "../schema/rules.ts";
 import { isBusy } from "../store/db.ts";
 import type { HandoffEvent, HandoffRepo, NewEvent, StatePatch } from "../store/repo.ts";
-import { latestVerification } from "../render/markdown.ts";
+import { latestVerification, renderBrief } from "../render/markdown.ts";
 import { transition } from "./lifecycle.ts";
 import { type PruneOptions, type PruneReport, pruneLogs } from "./prune.ts";
 import { rolesFor } from "./roles.ts";
@@ -69,6 +69,48 @@ function rejectSuffix(h: Handoff, events: HandoffEvent[]): string {
   const v = latestVerification(events.filter((e) => e.type === "verified"));
   if (v !== null) parts.push(`files changed: ${v.scope.files.length}`);
   return parts.length === 0 ? "" : ` (${parts.join("; ")})`;
+}
+
+const FIELD_WARN_CHARS = 1500;
+const FILES_WARN = 15;
+
+function sizeWarnings(h: Handoff): Issue[] {
+  const out: Issue[] = [];
+  const long = (path: string, text: string): void => {
+    if (text.length > FIELD_WARN_CHARS) {
+      out.push({
+        path,
+        problem: `${text.length} characters (warn above ${FIELD_WARN_CHARS})`,
+        fix: "move long text into a file and list it in context.files",
+      });
+    }
+  };
+  long("goal", h.goal);
+  long("context.summary", h.context.summary);
+  h.context.files.forEach((f, i) => {
+    long(`context.files[${i}].why`, f.why);
+  });
+  if (h.context.files.length > FILES_WARN) {
+    out.push({
+      path: "context.files",
+      problem: `${h.context.files.length} files listed (warn above ${FILES_WARN})`,
+      fix: "list only the files the implementer must read first",
+    });
+  }
+  return out;
+}
+
+function briefWarning(h: Handoff, config: Config): Issue[] {
+  const chars = renderBrief(h, []).length;
+  const limit = config.briefCharWarn ?? DEFAULT_BRIEF_CHAR_WARN;
+  if (chars <= limit) return [];
+  return [
+    {
+      path: "(brief)",
+      problem: `brief is ${chars} characters, about ${Math.ceil(chars / 4)} tokens at chars/4 (limit ${limit} characters)`,
+      fix: "link files with context.files and line ranges instead of pasting code; move logs to a file",
+    },
+  ];
 }
 
 export const SUMMARY_MAX = 4000;
@@ -396,13 +438,14 @@ export function createHandoffService(deps: ServiceDeps): HandoffService & Handof
           createdAt: at,
           updatedAt: at,
         };
+        const warnings = [...parsed.warnings, ...sizeWarnings(handoff), ...briefWarning(handoff, config)];
         repo.insert(handoff, {
           at,
           actor: agent.name,
           type: "created",
           data: { title: handoff.title, kind: handoff.kind, to: handoff.to },
         });
-        return ok({ handoff, warnings: parsed.warnings });
+        return ok({ handoff, warnings });
       });
     },
 
