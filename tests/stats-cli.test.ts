@@ -9,7 +9,6 @@ import { createServer } from "../src/server";
 import { openService } from "../src/service/open";
 import { openDb } from "../src/store/db";
 import { MIGRATIONS } from "../src/store/migrations/index";
-import { createRepo } from "../src/store/repo";
 import { fixtureHandoff } from "./helpers/handoffFixtures";
 import { AGENTS, initRepoHandoffs } from "./helpers/serviceSetup";
 import { tmpRepo } from "./helpers/tmpRepo";
@@ -179,14 +178,18 @@ describe("handproof stats sizes match the tools (AC7)", () => {
         const afterClaim = await statsJson(repo, [cId]);
         expect(afterClaim.handoffs[0]?.payloads.claim.chars).toBe(structuredChars(claimed));
 
+        // get/get_full: measure, then run stats BEFORE anything adds an event.
         const get = await p.client.callTool({ name: "handoff_get", arguments: { id: a } });
         const full = await p.client.callTool({ name: "handoff_get", arguments: { id: a, detail: "full" } });
+        const beforeVerify = (await statsJson(repo, [a])).handoffs[0];
+        expect(beforeVerify?.payloads.get.chars).toBe(structuredChars(get));
+        expect(beforeVerify?.payloads.get_full.chars).toBe(structuredChars(full));
+
+        // handoff_verify appends an event; compare only the verify payload afterwards.
         const verified = await p.client.callTool({ name: "handoff_verify", arguments: { id: a } });
         expect(verified.isError).not.toBe(true);
-        const stats = (await statsJson(repo, [a])).handoffs[0];
-        expect(stats?.payloads.get.chars).toBe(structuredChars(get));
-        expect(stats?.payloads.get_full.chars).toBe(structuredChars(full));
-        expect(stats?.payloads.verify?.chars).toBe(structuredChars(verified));
+        const afterVerify = (await statsJson(repo, [a])).handoffs[0];
+        expect(afterVerify?.payloads.verify?.chars).toBe(structuredChars(verified));
       } finally {
         await p.client.close();
         await w.client.close();
@@ -285,9 +288,40 @@ describe("handproof stats on odd databases (AC10, AC11)", () => {
       const paths = initRepoHandoffs(repo);
       const db = openDb(paths.dbPath, { migrations: MIGRATIONS.slice(0, 1) });
       const h = fixtureHandoff();
-      const repoApi = createRepo(db);
-      repoApi.insert(h, { at: h.createdAt, actor: "planner", type: "created" });
-      repoApi.appendEvent(h.id, { at: h.createdAt, actor: "planner", type: "updated", data: { note: "x" } });
+      // Raw SQL with migration 001's columns only (the current repo.insert also writes task_id).
+      const { status, claim, updatedAt, ...doc } = h;
+      db.run(
+        `INSERT INTO handoffs (id, schema_version, status, kind, to_agent, priority, from_agent,
+           claim_json, claim_by, lease_until, created_at, updated_at, doc)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          h.id,
+          h.schemaVersion,
+          status,
+          h.kind,
+          h.to,
+          h.priority,
+          h.from.name,
+          claim === null ? null : JSON.stringify(claim),
+          claim?.by.name ?? null,
+          claim?.leaseUntil ?? null,
+          h.createdAt,
+          updatedAt,
+          JSON.stringify(doc),
+        ],
+      );
+      for (const [type, data] of [
+        ["created", {}],
+        ["updated", { note: "x" }],
+      ] as const) {
+        db.run("INSERT INTO events (handoff_id, at, actor, type, data) VALUES (?, ?, ?, ?, ?)", [
+          h.id,
+          h.createdAt,
+          "planner",
+          type,
+          JSON.stringify(data),
+        ]);
+      }
       const tables = db
         .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'task%'")
         .all();

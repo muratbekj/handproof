@@ -212,15 +212,16 @@ describe("handproof prune (plan acceptance 1–13)", () => {
         fs.mkdirSync(oldOrphan, { recursive: true });
         const oldFile = path.join(oldOrphan, "stale.log");
         fs.writeFileSync(oldFile, "old\n");
-        touchMtime(oldFile, new Date(PRUNE_NOW.getTime() - 31 * 86_400_000));
+        touchMtime(oldFile, new Date(Date.now() - 31 * 86_400_000));
         const mixedOrphan = path.join(paths.runsDir, "h_mixed");
         fs.mkdirSync(mixedOrphan, { recursive: true });
         const oldInMixed = path.join(mixedOrphan, "old.log");
         const newInMixed = path.join(mixedOrphan, "new.log");
         fs.writeFileSync(oldInMixed, "o\n");
         fs.writeFileSync(newInMixed, "n\n");
-        touchMtime(oldInMixed, new Date(PRUNE_NOW.getTime() - 31 * 86_400_000));
-        touchMtime(newInMixed, PRUNE_NOW);
+        touchMtime(oldInMixed, new Date(Date.now() - 31 * 86_400_000));
+        // The prune CLI compares mtimes with the real clock, so "new" must be relative to it.
+        touchMtime(newInMixed, new Date());
       });
       await runPrune(repo.dir, []);
       expect(fs.existsSync(path.join(repo.dir, ".handproof/runs/h_gone"))).toBe(false);

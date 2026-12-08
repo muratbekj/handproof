@@ -174,7 +174,7 @@ describe("MCP tools and resources", () => {
 
         const claimed = await cursor.callTool({ name: "handoff_claim", arguments: { id } });
         const claimBody = structured(claimed);
-        expect((claimBody.handoff as { status: string }).status).toBe("claimed");
+        expect(claimBody.status).toBe("claimed");
         expect(String(claimBody.markdown)).toContain(UNTRUSTED_NOTICE);
 
         const plannerClaim = await planner.callTool({ name: "handoff_claim", arguments: { id } });
@@ -218,11 +218,14 @@ describe("MCP tools and resources", () => {
         const inbox = await cursor.readResource({ uri: "handoff://inbox" });
         expect(resourceText(inbox.contents)).toContain(id);
 
-        const got = await planner.callTool({ name: "handoff_get", arguments: { id } });
+        // 0.3.0: the default get is { id, status, markdown }; the document and events need detail:"full".
+        const got = await planner.callTool({ name: "handoff_get", arguments: { id, detail: "full" } });
         const getBody = structured(got);
         const handoff = getBody.handoff as Parameters<typeof renderBrief>[0];
         const events = getBody.events as Parameters<typeof renderBrief>[1];
         expect(getBody.markdown).toBe(renderBrief(handoff, events));
+        const brief0 = structured(await planner.callTool({ name: "handoff_get", arguments: { id } }));
+        expect(brief0.markdown).toBe(getBody.markdown);
 
         const brief = await cursor.readResource({ uri: `handoff://${id}` });
         expect(resourceText(brief.contents)).toBe(renderBrief(handoff, events));
