@@ -467,9 +467,9 @@ describe("version, README and descriptions (AC18, AC28)", () => {
       expect(desc(n)).toContain("detail");
       expect(desc(n)).toContain("full");
     }
+    // Run C (§10.4.7): submit/verify descriptions no longer repeat `detail`; the property says it.
     for (const n of ["handoff_submit", "handoff_verify"]) {
-      expect(desc(n)).toContain("detail");
-      expect(desc(n)).toContain("full");
+      expect(desc(n)).not.toContain("detail");
     }
     expect(desc("handoff_claim")).toContain("markdown");
     const schema = (n: string) =>

@@ -405,7 +405,7 @@ describe("submit, verify, and review (PLAN Step 5)", () => {
         expect(h.claim).toBeNull();
         expect(h.result).toBeNull();
         const tried = h.context.tried.at(-1);
-        expect(tried).toEqual({ approach: SUMMARY, outcome: "rejected: tests are flaky" });
+        expect(tried).toEqual({ approach: SUMMARY, outcome: "rejected: tests are flaky (files changed: 1)" });
         planner.close();
       } finally {
         repo.cleanup();

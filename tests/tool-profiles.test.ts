@@ -50,7 +50,7 @@ const A2649CA_SCHEMAS: Record<string, { props: string[]; required: string[] }> =
   handoff_update: { props: ["id", "note"], required: ["id", "note"] },
   handoff_release: { props: ["id", "reason"], required: ["id", "reason"] },
   handoff_cancel: { props: ["id", "reason"], required: ["id"] },
-  handoff_submit: { props: ["summary", "commits", "criteria", "id", "detail"], required: ["summary", "criteria", "id"] },
+  handoff_submit: { props: ["summary", "commits", "criteria", "id", "detail"], required: ["summary", "criteria", "id"] }, // run C adds next_step, open_questions (see SUBMIT_RUN_C)
   handoff_verify: { props: ["id", "detail"], required: ["id"] },
   handoff_review: { props: ["id", "decision", "reason"], required: ["id", "decision"] },
   task_create: { props: ["goal", "risk"], required: ["goal"] },
@@ -155,7 +155,12 @@ describe("AC37: input schemas", () => {
         expect(schema).not.toHaveProperty("$schema");
         expect(schema.type).toBe("object");
         const want = A2649CA_SCHEMAS[t.name];
-        const wantProps = t.name === "handoff_list" ? [...(want?.props ?? []), "offset", "detail"] : (want?.props ?? []);
+        const extra: Record<string, string[]> = {
+          handoff_list: ["offset", "detail"],
+          // Run C (§10.4.3): submit gains two optional fields.
+          handoff_submit: ["next_step", "open_questions"],
+        };
+        const wantProps = [...(want?.props ?? []), ...(extra[t.name] ?? [])];
         expect(Object.keys(schema.properties ?? {}).sort()).toEqual([...wantProps].sort());
         expect([...(schema.required ?? [])].sort()).toEqual([...(want?.required ?? [])].sort());
       }
@@ -214,10 +219,12 @@ describe("AC38: descriptions", () => {
         'Get one task as { id, status, markdown }: timeline, payloads and linked handoffs. detail: "full" adds the task, events and handoffs.',
       );
       expect(tool("handoff_submit")?.description).toBe(
-        'Submit your work on a handoff you hold. Runs the checks and a scope diff (may take minutes); the handoff ends verified or changes_requested. Full check logs are at logPath; detail: "full" returns them untrimmed.',
+        // Run C (§10.4.7): the `detail` sentence is cut; the property states it.
+        "Submit your work on a handoff you hold. Runs the checks and a scope diff (may take minutes); the handoff ends verified or changes_requested. Full check logs are at logPath.",
       );
       expect(tool("handoff_verify")?.description).toBe(
-        'Re-run a handoff\'s checks and scope diff without changing its status (claimant, creator or human); may take minutes. detail: "full" returns check output untrimmed.',
+        // Run C (§10.4.7): same cut.
+        "Re-run a handoff's checks and scope diff without changing its status (claimant, creator or human); may take minutes.",
       );
       expect(tool("handoff_list")?.description).toBe(
         "List handoffs oldest first as { handoffs, total }, filtered by status, kind, recipient, task or your involvement.",
@@ -245,6 +252,7 @@ describe("AC38: descriptions", () => {
       expect(prop("handoff_get", "detail")).toBe('"brief" (default) or "full"');
       expect(prop("task_get", "detail")).toBe('"brief" (default) or "full"');
       expect(prop("handoff_submit", "criteria")).toBe("One entry per acceptance criterion id");
+      expect(prop("handoff_submit", "commits")).toBe("Commit shas");
       expect(prop("task_create", "risk")).toBeDefined();
 
       // annotations: the 10 write tools drop readOnlyHint:false, every other hint stays
