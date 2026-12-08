@@ -13,6 +13,7 @@ import { type PruneOptions, type PruneReport, pruneLogs } from "./prune.ts";
 import { rolesFor } from "./roles.ts";
 import { snapshotDirty } from "../verify/scope.ts";
 import { scanSecrets, secretError } from "../verify/secrets.ts";
+import { trimVerification } from "../verify/trim.ts";
 import { type Verification, checksTimeoutSec, verifyHandoff } from "../verify/verify.ts";
 
 export type ServiceError = { error: string; message: string; [k: string]: unknown };
@@ -581,7 +582,7 @@ export function createHandoffService(deps: ServiceDeps): HandoffService & Handof
           id,
           { status: "submitted", claimBy: me },
           { status: outcome.to, claim, updatedAt: end },
-          { at: end, actor: "system", type: verification.passed ? "verified" : "changes_requested", data: { verification } },
+          { at: end, actor: "system", type: verification.passed ? "verified" : "changes_requested", data: { verification: trimVerification(verification) } },
         );
         if (!won) {
           return fail({
@@ -610,7 +611,7 @@ export function createHandoffService(deps: ServiceDeps): HandoffService & Handof
           return fail({ error: "not_permitted", message: reason, reason });
         }
         const verification = await runVerification(h);
-        repo.appendEvent(id, { at: nowIso(), actor: agent.name, type: "verification", data: { verification, requestedAt: at } });
+        repo.appendEvent(id, { at: nowIso(), actor: agent.name, type: "verification", data: { verification: trimVerification(verification), requestedAt: at } });
         return ok({ verification });
       });
     },

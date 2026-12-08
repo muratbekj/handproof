@@ -18,7 +18,9 @@ export function registerClaim(server: McpServer, service: HandoffService, paths:
   server.registerTool(
     "handoff_claim",
     {
-      description: "Claim an open handoff, taking a lease on it. Returns its markdown brief, the working rules and the exact handoff_submit call to make when done.",
+      description:
+        "Claim an open handoff, taking a lease on it. Returns { id, status, leaseUntil, markdown }: the markdown has the brief, " +
+        "the working rules and the exact handoff_submit call to make when done.",
       inputSchema: looseInput(ClaimArgs),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
