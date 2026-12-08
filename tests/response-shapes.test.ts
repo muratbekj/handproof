@@ -23,17 +23,21 @@ const PROJECT_ROOT = path.join(import.meta.dir, "..");
 const README = fs.readFileSync(path.join(PROJECT_ROOT, "README.md"), "utf8");
 const SUMMARY = "Implemented the auth ok marker under src/auth and stayed inside the allowed scope.";
 
-/** Three checks that each print ~3 KB; `c3` also fails until src/auth/ok.txt exists. */
+/**
+ * Three checks that each print ~3 KB; `c3` also fails until src/auth/ok.txt exists.
+ * Checks run as plain argv with no shell (pipes and `;` do not work), so each one is a `bun -e` script.
+ * Inside the double quotes a backslash before `n` is kept, so JavaScript sees the `\\n` escape.
+ */
 const CONFIG: Config = {
   leaseMinutes: 30,
   checks: {
-    c1: { run: "head -c 3000 /dev/zero | tr '\\0' X; echo; echo END_C1", timeoutSec: 60 },
-    c2: { run: "head -c 3000 /dev/zero | tr '\\0' Y; echo; echo END_C2", timeoutSec: 60 },
+    c1: { run: "bun -e \"process.stdout.write('X'.repeat(3000) + '\\nEND_C1\\n')\"", timeoutSec: 60 },
+    c2: { run: "bun -e \"process.stdout.write('Y'.repeat(3000) + '\\nEND_C2\\n')\"", timeoutSec: 60 },
     c3: {
-      run: "head -c 3000 /dev/zero | tr '\\0' Z; echo; echo END_C3; test -f src/auth/ok.txt",
+      run: "bun -e \"process.stdout.write('Z'.repeat(3000) + '\\nEND_C3\\n'); process.exit(require('fs').existsSync('src/auth/ok.txt') ? 0 : 1)\"",
       timeoutSec: 60,
     },
-    big: { run: "head -c 6000 /dev/zero | tr '\\0' Q", timeoutSec: 60 },
+    big: { run: "bun -e \"process.stdout.write('Q'.repeat(6000))\"", timeoutSec: 60 },
   },
 };
 
@@ -135,7 +139,7 @@ function expectTrimmed(v: Verification): void {
   expect(bad.passed).toBe(false);
   expect(bad.outputTail.startsWith(MARK)).toBe(true);
   expect(bad.outputTail.length).toBeLessThanOrEqual(MARK.length + 1500);
-  expect(bad.outputTail.endsWith("END_C3\n")).toBe(true);
+  expect(bad.outputTail.trimEnd().endsWith("END_C3")).toBe(true);
   expect(bad.logPath).not.toBeNull();
 }
 
@@ -480,7 +484,8 @@ describe("version, README and descriptions (AC18, AC28)", () => {
 
   test("AC28: README tool rows for the five tools describe the new default and detail", () => {
     const rows = README.split("\n").filter((l) => l.startsWith("|"));
-    const row = (tool: string): string => rows.find((l) => l.includes(`\`${tool}\``)) ?? "";
+    // The row whose FIRST cell is the tool (other rows may merely mention it).
+    const row = (tool: string): string => rows.find((l) => l.startsWith(`| \`${tool}\` |`)) ?? "";
     for (const tool of ["handoff_get", "task_get", "handoff_submit", "handoff_verify"]) {
       expect(row(tool)).toContain("detail");
     }
