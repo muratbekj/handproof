@@ -5,9 +5,14 @@ import { toSummary } from "../service/handoffs.ts";
 import type { HandoffEvent } from "../store/repo.ts";
 import type { Verification } from "../verify/verify.ts";
 
-/** Response builders shared by the tools and `handproof stats`, so measured sizes match real responses. */
+/**
+ * Response builders shared by the tools and `handproof stats`, so measured sizes match real responses.
+ * The `detail` parameters are part of the final signatures; until the shapes change they have no effect.
+ */
+export type GetDetail = "brief" | "full";
+export type VerifyDetail = "summary" | "full";
 
-export function getPayload(h: Handoff, events: HandoffEvent[]): Record<string, unknown> {
+export function getPayload(h: Handoff, events: HandoffEvent[], _detail?: GetDetail): Record<string, unknown> {
   return { handoff: h, events, markdown: renderBrief(h, events) };
 }
 
@@ -16,10 +21,10 @@ export function claimPayload(h: Handoff, events: HandoffEvent[], leaseMinutes: n
   return { handoff: h, markdown: `${renderBrief(h, events)}\n\n${workRules(h, leaseMinutes)}` };
 }
 
-export function submitPayload(h: Handoff, v: Verification): Record<string, unknown> {
+export function submitPayload(h: Handoff, v: Verification, _detail?: VerifyDetail): Record<string, unknown> {
   return { handoff: toSummary(h), verification: v };
 }
 
-export function verifyPayload(v: Verification): Record<string, unknown> {
+export function verifyPayload(v: Verification, _detail?: VerifyDetail): Record<string, unknown> {
   return { verification: v };
 }
