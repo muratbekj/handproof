@@ -466,6 +466,7 @@ describe("MCP prompts (PLAN Step 3)", () => {
       const stub: HandoffService = {
         create: () => ({ ok: false, error: { error: "not_implemented", message: "stub" } }),
         list: () => ({ ok: true, value: [] }),
+        listPage: () => ({ ok: true, value: { handoffs: [], total: 0 } }),
         get: () => ({ ok: false, error: { error: "not_found", message: "stub" } }),
         claim: () => ({
           ok: false,
