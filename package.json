@@ -40,7 +40,8 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "measure:tokens": "bun scripts/measure-tokens.ts"
+    "measure:tokens": "bun scripts/measure-tokens.ts",
+    "measure:practice": "bun scripts/measure-practice.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",
