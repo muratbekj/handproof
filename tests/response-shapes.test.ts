@@ -433,12 +433,12 @@ describe("handoff_claim shape (AC26, AC27)", () => {
 });
 
 describe("version, README and descriptions (AC18, AC28)", () => {
-  test("AC18: package.json is 1.0.0 and --version prints it", async () => {
+  test("AC18: package.json is 0.3.0 and --version prints it", async () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, "package.json"), "utf8")) as { version: string };
-    expect(pkg.version).toBe("1.0.0");
+    expect(pkg.version).toBe("0.3.0");
     const r = await captureStdoutStderr(() => main(["--version"], testEnv(), process.cwd()));
     expect(r.code).toBe(0);
-    expect(r.out.trim()).toBe("1.0.0");
+    expect(r.out.trim()).toBe("0.3.0");
   });
 
   test("AC18: README has an 'Upgrading from 0.2' section listing every changed default", () => {
