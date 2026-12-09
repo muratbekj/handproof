@@ -252,7 +252,7 @@ Check logs grow with every verification run, up to 1 MiB per check run, under `.
 
 ## Upgrading from 0.2
 
-0.3 makes tool responses smaller by default. Each change has a way back to the 0.2 shape or content.
+1.0 makes tool responses smaller by default. Each change has a way back to the 0.2 shape or content.
 
 - **`handoff_get`** returns `{ id, status, markdown }`. The markdown brief already holds the handoff and its timeline. Pass `detail: "full"` for the 0.2 shape `{ handoff, events, markdown }`.
 - **`task_get`** returns `{ id, status, markdown }`. Pass `detail: "full"` for `{ task, events, handoffs, markdown }`.
