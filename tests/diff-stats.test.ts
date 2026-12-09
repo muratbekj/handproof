@@ -123,8 +123,11 @@ describe("AC46: diffStats counts", () => {
   });
 
   test("a file in files with no change at all counts as untracked-or-clean without throwing", () => {
+    // Not in numstat, so it is read as untracked: all of its lines count as added.
     const [row] = stats(["README.md"]);
-    expect(row?.path).toBe("README.md");
+    const text = fs.readFileSync(path.join(repo.dir, "README.md"), "utf8");
+    const lines = text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+    expect(row).toEqual({ path: "README.md", added: lines, removed: 0 });
   });
 });
 

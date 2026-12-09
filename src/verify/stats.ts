@@ -1,5 +1,5 @@
-import { lstatSync, openSync, readSync, closeSync, readFileSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from "node:fs";
+import { isAbsolute, join, sep } from "node:path";
 import { gitEnv } from "../config.ts";
 
 export interface FileStat {
@@ -9,6 +9,9 @@ export interface FileStat {
 }
 
 export const UNTRACKED_READ_MAX = 1024 * 1024;
+/** Budget for one diffStats call: past either limit, untracked files get null counts. */
+export const UNTRACKED_FILES_MAX = 200;
+export const UNTRACKED_TOTAL_MAX = 16 * 1024 * 1024;
 
 const BASE_RE = /^[0-9a-f]{7,64}$/;
 const NUL_SCAN_BYTES = 8000;
@@ -16,7 +19,7 @@ const NUL_SCAN_BYTES = 8000;
 function tracked(cwd: string, base: string): Map<string, FileStat> {
   let proc;
   try {
-    proc = Bun.spawnSync(["git", "diff", "--numstat", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", base], {
+    proc = Bun.spawnSync(["git", "diff", "--numstat", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", base, "--"], {
       cwd,
       env: gitEnv(),
       stdin: "ignore",
@@ -40,28 +43,44 @@ function tracked(cwd: string, base: string): Map<string, FileStat> {
   return out;
 }
 
-function untracked(cwd: string, path: string): FileStat {
+interface Budget {
+  files: number;
+  bytes: number;
+}
+
+/** Opens without following a final symlink or blocking on a FIFO, checks the open file, and reads it once. */
+function untracked(cwd: string, path: string, budget: Budget): FileStat {
   const none: FileStat = { path, added: null, removed: null };
   if (isAbsolute(path) || path.split(/[\\/]/).includes("..")) return none;
+  if (budget.files >= UNTRACKED_FILES_MAX || budget.bytes >= UNTRACKED_TOTAL_MAX) return none;
   const full = join(cwd, path);
+  let fd: number | null = null;
   try {
-    const st = lstatSync(full);
-    if (!st.isFile() || st.size > UNTRACKED_READ_MAX) return none;
-    const head = Buffer.alloc(Math.min(st.size, NUL_SCAN_BYTES));
-    const fd = openSync(full, "r");
-    try {
-      readSync(fd, head, 0, head.length, 0);
-    } finally {
-      closeSync(fd);
+    // A symlinked parent directory could point outside the worktree.
+    const root = realpathSync(cwd);
+    if (!realpathSync(full).startsWith(root + sep)) return none;
+    fd = openSync(full, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size > UNTRACKED_READ_MAX || budget.bytes + st.size > UNTRACKED_TOTAL_MAX) return none;
+    budget.files++;
+    budget.bytes += st.size;
+    const buf = Buffer.alloc(st.size);
+    let got = 0;
+    while (got < buf.length) {
+      const n = readSync(fd, buf, got, buf.length - got, got);
+      if (n === 0) break;
+      got += n;
     }
-    if (head.includes(0)) return none;
-    const text = readFileSync(full).toString("utf8");
+    const data = buf.subarray(0, got);
+    if (data.subarray(0, NUL_SCAN_BYTES).includes(0)) return none;
     let lines = 0;
-    for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) lines++;
-    if (text !== "" && !text.endsWith("\n")) lines++;
+    for (const b of data) if (b === 10) lines++;
+    if (data.length > 0 && data[data.length - 1] !== 10) lines++;
     return { path, added: lines, removed: 0 };
   } catch {
     return none;
+  } finally {
+    if (fd !== null) closeSync(fd);
   }
 }
 
@@ -69,5 +88,6 @@ function untracked(cwd: string, path: string): FileStat {
 export function diffStats(opts: { cwd: string; base: string; files: string[] }): FileStat[] {
   if (!BASE_RE.test(opts.base)) return [];
   const known = tracked(opts.cwd, opts.base);
-  return opts.files.map((p) => known.get(p) ?? untracked(opts.cwd, p));
+  const budget: Budget = { files: 0, bytes: 0 };
+  return opts.files.map((p) => known.get(p) ?? untracked(opts.cwd, p, budget));
 }
