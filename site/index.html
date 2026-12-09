@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>handproof: checked handoffs between coding agents</title>
+<meta name="description" content="handproof is an MCP server that passes tasks between coding agents and runs your checks and a scope check before anyone can accept the result.">
+<script>if (matchMedia("(prefers-reduced-motion: no-preference)").matches) document.documentElement.classList.add("mo");</script>
+<link rel="preload" href="fonts/barlow-condensed-700-latin.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:"Barlow Condensed";font-weight:600;font-display:swap;src:url("fonts/barlow-condensed-600-latin.woff2") format("woff2")}
+@font-face{font-family:"Barlow Condensed";font-weight:700;font-display:swap;src:url("fonts/barlow-condensed-700-latin.woff2") format("woff2")}
+@font-face{font-family:"Barlow";font-weight:400;font-display:swap;src:url("fonts/barlow-400-latin.woff2") format("woff2")}
+@font-face{font-family:"Barlow";font-weight:500;font-display:swap;src:url("fonts/barlow-500-latin.woff2") format("woff2")}
+@font-face{font-family:"Barlow";font-weight:600;font-display:swap;src:url("fonts/barlow-600-latin.woff2") format("woff2")}
+@font-face{font-family:"JetBrains Mono";font-weight:500;font-display:swap;src:url("fonts/jetbrains-mono-500-latin.woff2") format("woff2")}
+
+:root{
+  --rack:#252b30;--rack-2:#2f363c;--rack-line:#48525a;
+  --on-rack:#eef1f3;--on-rack-2:#b3bec5;
+  --yellow:#f2d24b;--yellow-edge:#c7a514;--blue:#8fc1e3;--blue-edge:#4a88b0;--pink:#f0a3b5;--pink-edge:#c25876;--white:#f5f4ef;--white-edge:#9aa3a8;
+  --ink:#15191c;--ink-2:#3d4349;--red:#b8281d;--red-ink:#8a1a12;--green:#1f7a3a;
+  --display:"Barlow Condensed","Arial Narrow",sans-serif;--sans:"Barlow",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:76px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--rack);color:var(--on-rack);font:17px/1.6 var(--sans);overflow-x:clip}
+::selection{background:var(--yellow);color:var(--ink)}
+a{color:inherit;text-underline-offset:.2em;text-decoration-thickness:1px}
+:focus-visible{outline:3px solid var(--yellow);outline-offset:3px;border-radius:3px}
+.field :focus-visible{outline-color:var(--ink)}
+code,.mono{font-family:var(--mono);font-size:.88em}
+code{overflow-wrap:anywhere}
+h1,h2,h3{font-family:var(--display);font-weight:700;line-height:1;letter-spacing:-.01em;text-wrap:balance;margin:0}
+h2{font-size:clamp(36px,4.4vw,56px)}
+h3{font-size:24px;line-height:1.1}
+p{margin:0 0 1em;max-width:66ch}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(5vw,20px)}
+.band{padding-block:clamp(56px,7vw,100px)}
+.lede{font-size:clamp(18px,1.5vw,20px);line-height:1.5;color:var(--on-rack-2)}
+.field{color:var(--ink)}
+.field p,.field .lede{color:var(--ink-2)}
+.f-yellow{background:var(--yellow)}
+.f-blue{background:var(--blue)}
+.f-rack2{background:var(--rack-2)}
+
+/* nav */
+.top{position:sticky;top:0;z-index:5;background:rgba(37,43,48,.96);border-bottom:1px solid var(--rack-line)}
+.top .wrap{display:flex;align-items:center;gap:24px;min-height:60px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font:700 24px var(--display);text-decoration:none;letter-spacing:.01em}
+.brand i{display:block;width:30px;height:12px;background:linear-gradient(90deg,var(--yellow-edge) 5px,var(--yellow) 5px);border-radius:2px}
+.links{display:flex;gap:22px;margin-left:auto;flex-wrap:wrap;font-size:15px;font-weight:500}
+.links a{text-decoration:none;color:var(--on-rack-2);padding:8px 0}
+.links a:hover{color:var(--on-rack)}
+
+/* strips */
+.strip{display:grid;grid-template-columns:9px 68px minmax(0,1fr) auto;align-items:stretch;min-height:62px;background:var(--c);color:var(--ink);border-radius:3px;box-shadow:0 2px 5px rgba(0,0,0,.35);--c:var(--yellow);--e:var(--yellow-edge)}
+.strip.blue{--c:var(--blue);--e:var(--blue-edge)}
+.strip.pink{--c:var(--pink);--e:var(--pink-edge)}
+.strip.white{--c:var(--white);--e:var(--white-edge)}
+.strip>*{padding:7px 10px;border-right:1px solid rgba(21,25,28,.22)}
+.strip>:last-child{border-right:0}
+.strip .edge{background:var(--e);padding:0;border-radius:3px 0 0 3px}
+.strip .id{font:500 12px/1.3 var(--mono);display:flex;flex-direction:column;justify-content:center;color:var(--ink-2)}
+.strip .id b{font:700 17px var(--display);color:var(--ink)}
+.strip .what{display:flex;flex-direction:column;justify-content:center}
+.strip .what b{font:700 18px/1.15 var(--display);letter-spacing:.01em}
+.strip .what span{font-size:13px;color:var(--ink-2);line-height:1.3}
+.strip .state{display:flex;flex-direction:column;justify-content:center;align-items:flex-end;gap:4px;min-width:92px;font:700 13px var(--display);text-transform:uppercase;letter-spacing:.06em}
+.checks{display:flex;gap:4px}
+.ck{width:22px;height:22px;border:1.5px solid rgba(21,25,28,.55);border-radius:2px;display:grid;place-items:center;font:700 11px var(--display);position:relative}
+.ck svg{position:absolute;inset:-3px;width:28px;height:28px;overflow:visible}
+.ck svg path{fill:none;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
+.ck.pass svg path{stroke:var(--green)}
+.ck.fail svg path{stroke:var(--red)}
+.ck.run{background:repeating-linear-gradient(90deg,rgba(21,25,28,.18) 0 3px,transparent 3px 6px)}
+.stamp{font:700 14px var(--display);letter-spacing:.08em;color:var(--green);border:2px solid var(--green);padding:0 6px;border-radius:3px;transform:rotate(-4deg)}
+
+/* hero */
+.hero{padding-block:36px 40px}
+.hero-top{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:24px 56px;align-items:end}
+.hero h1{font-size:clamp(44px,5vw,64px);line-height:.95;letter-spacing:-.015em}
+.hero .lede{margin:0 0 18px}
+.install{display:grid;grid-template-columns:9px minmax(0,1fr) auto;background:var(--white);color:var(--ink);border-radius:3px;box-shadow:0 2px 5px rgba(0,0,0,.35);overflow:hidden}
+.install .edge{background:var(--white-edge)}
+.install code{scrollbar-width:thin;scrollbar-color:#9aa3a8 transparent;padding:15px 16px;font-size:clamp(16px,1.5vw,19px);white-space:nowrap;overflow-x:auto}
+.install code::before{content:"$ ";color:#6b7378}
+.btn{font:700 17px var(--display);letter-spacing:.04em;text-transform:uppercase;border:0;cursor:pointer;padding:0 20px;min-height:48px;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;border-radius:3px;background:var(--yellow);color:var(--ink)}
+.btn:hover{background:#f7de73}
+.install .btn{border-radius:0;background:var(--ink);color:var(--on-rack)}
+.install .btn:hover{background:#2c3237}
+.btn.line{background:transparent;color:var(--on-rack);border:1.5px solid var(--rack-line)}
+.btn.line:hover{border-color:var(--on-rack-2)}
+.actions{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.note{font-size:14px;color:var(--on-rack-2);margin:10px 0 0}
+.field .note{color:var(--ink-2)}
+
+/* board */
+.board{margin-top:30px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;background:#1c2125;padding:10px;border-radius:6px;border:1px solid var(--rack-line)}
+.bay{background:var(--rack-2);border-radius:4px;padding:10px;min-height:236px;display:flex;flex-direction:column;gap:8px}
+.bay header{border-bottom:1px solid var(--rack-line);margin-bottom:2px}
+.bay header button{all:unset;box-sizing:border-box;display:block;width:100%;padding:2px 4px 8px;cursor:pointer;border-radius:3px}
+.bay header button:hover{background:rgba(255,255,255,.05)}
+.bay header button:focus-visible{outline:3px solid var(--yellow);outline-offset:2px}
+.bay header b{display:block;font:700 19px var(--display);letter-spacing:.02em}
+.bay header span{font-size:13px;color:var(--on-rack-2)}
+.bay.live header b::after{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--yellow);margin-left:8px;vertical-align:2px}
+.bay .slot{display:flex;flex-direction:column;gap:8px}
+.board .strip{grid-template-columns:7px 40px minmax(0,1fr);grid-template-rows:auto auto;min-height:0;transition:rotate .35s cubic-bezier(.16,1,.3,1)}
+.board .strip>*{border-right:0}
+.board .strip .edge{grid-row:1/span 2;border-radius:3px 0 0 3px}
+.board .strip .id{grid-row:1/span 2;grid-column:2;border-right:1px solid rgba(21,25,28,.22);padding:6px 0;align-items:center;font-size:11px}
+.board .strip .id b{font:500 12px var(--mono)}
+.board .strip .what{grid-column:3;padding:8px 10px 6px}
+.board .strip .what b{font-size:17px}
+.board .strip .what span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.board .strip .state{grid-column:3;flex-direction:row;justify-content:space-between;align-items:center;min-width:0;padding:5px 10px 7px;min-height:36px;border-top:1px solid rgba(21,25,28,.22)}
+.board .strip.pink{rotate:-2.5deg}
+.board .strip.ghost{--c2:color-mix(in oklab,var(--c) 74%,var(--rack-2));--e2:color-mix(in oklab,var(--e) 74%,var(--rack-2));background:var(--c2);box-shadow:none}
+.board .strip.ghost .edge{background:var(--e2)}
+.board .strip.ghost .what b{font-size:15px}
+.board .strip.ghost .what span,.board .strip.ghost .id{color:var(--ink)}
+.log{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin-top:12px}
+.log p{min-height:1.4em;padding-top:.6em}
+.log p{margin:0;font:500 14px/1.4 var(--mono);color:var(--on-rack)}
+.log p::before{content:"server › ";color:var(--yellow)}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:14px;color:var(--on-rack-2);align-items:center}
+.legend i{display:inline-block;width:22px;height:10px;border-radius:2px;margin-right:6px;vertical-align:0}
+
+/* how */
+.how{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px;margin-top:44px;list-style:none;padding:0}
+.how .strip{margin-bottom:18px;grid-template-columns:9px 64px minmax(0,1fr)}
+.how p{font-size:16px;color:var(--on-rack-2)}
+.how code{color:var(--on-rack)}
+
+/* evidence */
+.ev-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px;align-items:end}
+.big{font:700 clamp(40px,5.2vw,74px)/.95 var(--display);white-space:nowrap;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.big small{white-space:normal;display:block;font:500 16px/1.45 var(--sans);letter-spacing:0;color:var(--ink-2);margin-top:12px}
+.seg{display:inline-flex;border:1.5px solid var(--ink);border-radius:4px;padding:3px;gap:3px;margin:30px 0 6px}
+.seg button{font:700 16px var(--display);letter-spacing:.04em;text-transform:uppercase;min-height:42px;padding:0 16px;border:0;border-radius:2px;background:transparent;color:var(--ink);cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--yellow)}
+.cr{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 10em;gap:16px;align-items:center;padding:10px 0;border-bottom:1px solid rgba(21,25,28,.25)}
+.cr .lab code{font-size:15px;color:var(--ink)}
+.cr .lab small{display:block;color:var(--ink-2);font-size:13px}
+.track{position:relative;height:22px}
+.track::before{content:"";position:absolute;left:0;right:0;top:10px;height:1px;background:rgba(21,25,28,.25)}
+.span{position:absolute;top:9px;height:4px;background:var(--ink);border-radius:2px}
+.dot{position:absolute;top:2px;width:18px;height:18px;border-radius:50%;transform:translateX(-50%)}
+.dot.b{border:2.5px solid var(--ink);background:var(--yellow)}
+.dot.a{background:var(--ink)}
+.cr.worse .span,.cr.worse .dot.a{background:var(--red)}
+.cr.worse .dot.b{border-color:var(--red)}
+.val{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:15px}
+.val b{display:block;font:700 21px var(--display)}
+.val span{color:var(--ink-2)}
+.cr.worse .val b,.cr.worse .val span{color:var(--red-ink)}
+.ckey{display:flex;gap:20px;flex-wrap:wrap;font-size:14px;color:var(--ink-2);margin-top:14px;align-items:center}
+.ckey i{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px;margin-right:6px}
+.cols2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:56px;margin-top:60px}
+.ruled{list-style:none;padding:0;margin:14px 0 0;border-top:2px solid var(--ink)}
+.ruled li,.ruled .r{padding:12px 0;border-bottom:1px solid rgba(21,25,28,.25);font-size:16px;color:var(--ink-2)}
+.ruled b{color:var(--ink);font-weight:600}
+.ruled .r{display:grid;grid-template-columns:minmax(0,1fr) auto 5ch;gap:16px;align-items:baseline}
+.ruled .r .n{font:700 20px var(--display);color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
+.ruled .r .d{font-size:14px;white-space:nowrap}
+.units{display:grid;grid-template-columns:repeat(auto-fill,30px);gap:5px;margin:20px 0 16px}
+.u{height:11px;border-radius:2px;background:linear-gradient(90deg,var(--e) 4px,var(--c) 4px)}
+.u.done{--c:var(--white);--e:var(--white-edge)}
+.u.rej{--c:var(--yellow);--e:var(--yellow-edge);outline:1.5px solid var(--ink);outline-offset:-1.5px}
+.u.scope{--c:var(--pink);--e:var(--pink-edge)}
+.u.check{--c:var(--pink);--e:var(--red);outline:1.5px solid var(--red)}
+.ukey{list-style:none;padding:0;margin:0;display:grid;gap:8px;font-size:15px;color:var(--ink-2)}
+.ukey li{display:flex;gap:10px;align-items:center}
+.ukey .u{width:30px;flex:none}
+.ukey b{color:var(--ink);font-variant-numeric:tabular-nums;min-width:2ch;text-align:right}
+
+/* setup */
+.steps{list-style:none;padding:0;margin:36px 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}
+.steps li{border-top:3px solid var(--ink);padding-top:14px}
+.steps p{font-size:16px;margin-top:8px}
+.table{scrollbar-width:thin;scrollbar-color:rgba(21,25,28,.55) transparent;margin-top:44px;overflow-x:auto;border-top:3px solid var(--ink)}
+table{border-collapse:collapse;width:100%;min-width:760px;font-size:15px}
+th,td{text-align:left;padding:14px 18px 14px 0;border-bottom:1px solid rgba(21,25,28,.3);vertical-align:top}
+th{font:700 15px var(--display);text-transform:uppercase;letter-spacing:.06em}
+td:first-child{font-weight:600;white-space:nowrap}
+td code{font-size:13.5px}
+
+/* rules */
+.rules{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:56px;margin-top:40px}
+.rules ul{list-style:none;padding:0;margin:14px 0 0;border-top:2px solid var(--rack-line)}
+.rules li{padding:13px 0;border-bottom:1px solid var(--rack-line);color:var(--on-rack-2);font-size:16px}
+.rules li b{color:var(--on-rack);font-weight:600}
+
+/* close */
+.close .install{max-width:560px;margin-top:26px}
+footer{padding-block:32px;color:var(--on-rack-2);font-size:14px;border-top:1px solid var(--rack-line)}
+footer .wrap{display:flex;gap:24px;flex-wrap:wrap;justify-content:space-between}
+footer div{display:flex;gap:20px;flex-wrap:wrap}
+
+@media (max-width:900px){
+  .hero-top,.ev-head,.cols2,.rules{grid-template-columns:minmax(0,1fr)}
+  .board{grid-template-columns:minmax(0,1fr)}
+  .bay{min-height:0;display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:10px;align-items:stretch;padding:6px}
+  .bay header{border-bottom:0;border-right:1px solid var(--rack-line);margin:0;display:flex}
+  .bay header button{padding:6px 8px}
+  .bay .slot{height:92px;justify-content:center}
+  .board .strip.ghost{display:none}
+  .how{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .steps{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:600px){
+  .links{display:none}
+  .board{gap:6px;padding:6px}
+  .bay{grid-template-columns:5.6em minmax(0,1fr);gap:8px}
+  .board .strip{grid-template-columns:7px minmax(0,1fr)}
+  .board .strip .id{display:none}
+  .board .strip .what,.board .strip .state{grid-column:2}
+  .board .strip .what b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bay header span{display:none}
+  .bay header b{font-size:17px}
+  .bay .slot{height:72px}
+  .board .strip .what span{display:none}
+  .board .strip .what{padding:7px 10px 5px}
+  .board .strip .state{min-height:34px;padding:4px 10px 5px}
+  .hero{padding-top:22px}
+  .hero h1{font-size:38px}
+  .hero .lede{font-size:17px;margin-bottom:14px}
+  .log p{min-height:2.8em}
+  .how{grid-template-columns:minmax(0,1fr)}
+  .cr{grid-template-columns:minmax(0,1fr) 8em;row-gap:4px}
+  .cr .track{grid-column:1/-1;grid-row:2}
+  table{min-width:0}
+  thead{display:none}
+  tr{display:grid;padding:12px 0;border-bottom:1px solid rgba(21,25,28,.3)}
+  td{border:0;padding:4px 0;display:block}
+  td::before{content:attr(data-l);display:block;font-weight:600;color:var(--ink-2);font-size:13px;margin-bottom:2px}
+  td:first-child{font-size:18px;display:block}
+  td:first-child::before{content:none}
+}
+@media (prefers-reduced-motion:no-preference){
+  .ck svg path{stroke-dasharray:40;stroke-dashoffset:0;transition:stroke-dashoffset .35s cubic-bezier(.16,1,.3,1)}
+  .ck svg path.draw{stroke-dashoffset:40}
+  .mo [data-rv]{translate:0 14px;transition:translate .7s cubic-bezier(.16,1,.3,1)}
+  .mo [data-rv].in{translate:none}
+  .mo [data-pass]{translate:-48px 0;rotate:-3deg;opacity:0;transition:translate .7s cubic-bezier(.16,1,.3,1),rotate .7s cubic-bezier(.16,1,.3,1),opacity .4s ease-out}
+  .mo [data-pass].in{translate:none;rotate:none;opacity:1}
+  .mo .how .strip{translate:-48px 0;rotate:-3deg;opacity:0;transition:translate .7s cubic-bezier(.16,1,.3,1),rotate .7s cubic-bezier(.16,1,.3,1),opacity .4s ease-out;transition-delay:calc(var(--i,0)*160ms)}
+  .mo .how.in .strip{translate:none;rotate:none;opacity:1}
+  .mo .how p{opacity:0;transition:opacity .6s ease-out;transition-delay:calc(var(--i,0)*160ms + 250ms)}
+  .mo .how.in p{opacity:1}
+  .mo .units .u{opacity:0;translate:0 -10px;transition:opacity .25s ease-out,translate .45s cubic-bezier(.16,1,.3,1);transition-delay:calc(var(--i,0)*22ms)}
+  .mo .units.in .u{opacity:1;translate:none}
+  .mo .steps li{border-top-color:transparent;position:relative}
+  .mo .steps li::before{content:"";position:absolute;left:0;right:0;top:-3px;height:3px;background:var(--ink);transform:scaleX(0);transform-origin:left;transition:transform .8s cubic-bezier(.16,1,.3,1);transition-delay:calc(var(--i,0)*150ms)}
+  .mo .steps.in li::before{transform:none}
+  .dot.a,.span{transition:left 1s cubic-bezier(.16,1,.3,1),width 1s cubic-bezier(.16,1,.3,1)}
+}
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div class="wrap">
+    <a class="brand" href="#top"><i aria-hidden="true"></i>handproof</a>
+    <nav class="links" aria-label="Main"><a href="#how">How it works</a><a href="#evidence">Evidence</a><a href="#setup">Setup</a><a href="#rules">Security</a><a href="https://github.com/muratbekj/handproof">GitHub</a></nav>
+  </div>
+</div>
+
+<main id="top">
+<section class="hero" aria-labelledby="h1">
+  <div class="wrap">
+    <div class="hero-top">
+      <div>
+        <h1 id="h1">Pass work between coding agents. The server checks it before anyone accepts it.</h1>
+      </div>
+      <div>
+        <p class="lede">handproof is an MCP server. A planner agent writes the task, an implementer agent claims it, and on every submit the server runs your tests and checks that only allowed files changed.</p>
+        <div class="install"><span class="edge"></span><code id="cmd1">bunx handproof init</code><button class="btn" type="button" data-copy="cmd1">Copy</button></div>
+        <div class="actions"><a class="btn" href="https://github.com/muratbekj/handproof#quickstart">Quickstart</a><a class="btn line" href="https://github.com/muratbekj/handproof">GitHub</a><span class="note" style="margin:0">Needs Bun ≥ 1.4 and git.</span></div>
+      </div>
+    </div>
+
+    <div class="board" id="board" aria-label="Sample handoff board">
+      <div class="bay" data-bay="0"><header><button type="button" data-go="0" aria-controls="log"><b>Planner</b><span>open: waiting for an agent</span></button></header><div class="slot">
+        <div class="strip ghost"><span class="edge"></span><div class="id"><b>#38</b></div><div class="what"><b>Migrate sessions table</b><span>planner → any</span></div><div class="state">open</div></div>
+      </div></div>
+      <div class="bay" data-bay="1"><header><button type="button" data-go="1" aria-controls="log"><b>Implementer</b><span>claimed: an agent is working</span></button></header><div class="slot">
+        <div class="strip blue ghost"><span class="edge"></span><div class="id"><b>#40</b></div><div class="what"><b>Add --json to stats</b><span>planner → codex-impl</span></div><div class="state">claimed</div></div>
+      </div></div>
+      <div class="bay" data-bay="2"><header><button type="button" data-go="2" aria-controls="log"><b>Server</b><span>submitted: checks running</span></button></header><div class="slot"></div></div>
+      <div class="bay" data-bay="3"><header><button type="button" data-go="3" aria-controls="log"><b>Verified</b><span>every check passed</span></button></header><div class="slot"></div></div>
+      <div class="bay" data-bay="4"><header><button type="button" data-go="4" aria-controls="log"><b>Accepted</b><span>done: accepted</span></button></header><div class="slot">
+        <div class="strip white ghost"><span class="edge"></span><div class="id"><b>#36</b></div><div class="what"><b>Fix flaky prune test</b><span>planner → cursor-impl</span></div><div class="state">done</div></div>
+      </div></div>
+    </div>
+    <div class="log">
+      <p id="log" aria-live="off">created: Add rate limiting to login · scope src/auth/**</p>
+      <div class="legend"><span><i style="background:var(--yellow)"></i>open</span><span><i style="background:var(--blue)"></i>with the implementer</span><span><i style="background:var(--pink)"></i>sent back</span><span><i style="background:var(--white)"></i>verified</span><span>Sample handoffs. Click a bay to jump to it.</span><button class="btn line" type="button" id="pause" style="min-height:44px">Pause</button></div>
+    </div>
+  </div>
+</section>
+
+<section class="band f-rack2" id="how" aria-labelledby="how-h">
+  <div class="wrap">
+    <h2 id="how-h">Four calls, and only the server can say it passed.</h2>
+    <p class="lede" style="margin-top:16px">Checks are commands your repo commits in <code>.handproof/config.json</code>. A handoff can only name them, never carry a shell command, and nothing reaches done without passing them.</p>
+    <ol class="how" data-watch>
+      <li style="--i:0"><div class="strip"><span class="edge"></span><div class="id"><b>1</b>create</div><div class="what"><b>Write the task</b></div></div><p style="--i:0">The planner calls <code>handoff_create</code> with a goal, context, the files it may touch, and acceptance items tied to named checks.</p></li>
+      <li style="--i:1"><div class="strip blue"><span class="edge"></span><div class="id"><b>2</b>claim</div><div class="what"><b>Take it under a lease</b></div></div><p style="--i:1">An implementer calls <code>handoff_claim</code> and gets the brief, the rules and the exact submit call. The 30-minute lease renews on every call.</p></li>
+      <li style="--i:2"><div class="strip pink"><span class="edge"></span><div class="id"><b>3</b>submit</div><div class="what"><b>The server checks it</b></div></div><p style="--i:2"><code>handoff_submit</code> runs every named check and a scope check of every changed file. Any failure sends it back with the reason.</p></li>
+      <li style="--i:3"><div class="strip white"><span class="edge"></span><div class="id"><b>4</b>review</div><div class="what"><b>Accept what verified</b></div></div><p style="--i:3">The planner or a human calls <code>handoff_review</code>. Accept only works on verified work; a reject reopens it and keeps the attempt in the brief.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="band field f-yellow" id="evidence" aria-labelledby="ev-h">
+  <div class="wrap">
+    <div data-rv class="ev-head">
+      <div>
+        <h2 id="ev-h">The evidence, misses included.</h2>
+        <p class="lede" style="margin-top:16px">0.3.0 cuts what an agent reads per handoff. Measured with <code>bun run measure:tokens</code>: the same scripted handoff (11 calls) run against 0.2.0 and 0.3.0. 0.3.0 is in review in <a href="https://github.com/muratbekj/handproof/pull/29">PR #29</a>; npm still has 0.2.0.</p>
+      </div>
+      <div class="big"><span id="tot">96,051 → 17,074</span><small id="totcap">characters per handoff with chatty checks (3 checks printing about 3 KB each): −82%</small></div>
+    </div>
+    <div data-rv class="seg" role="group" aria-label="Check output">
+      <button type="button" aria-pressed="true" data-set="chatty">Chatty checks</button>
+      <button type="button" aria-pressed="false" data-set="quiet">Quiet checks</button>
+    </div>
+    <div id="chart" aria-live="polite"></div>
+    <div class="ckey"><span><i style="border:2.5px solid var(--ink)"></i>0.2.0</span><span><i style="background:var(--ink)"></i>0.3.0</span><span><i style="background:var(--red)"></i>got bigger</span><span>Characters returned to the model; tokens ≈ characters / 4.</span></div>
+
+    <div class="cols2" data-rv>
+      <div>
+        <h3>Tool list, loaded before any call</h3>
+        <p style="margin-top:10px">Set <code>HANDPROOF_TOOLS</code> to load only the tools a role needs. Without a profile the saving is small. 0.2.0 sent 10,872 characters to every agent.</p>
+        <div class="ruled">
+          <div class="r"><span>all 14 tools (default)</span><span class="d">−10%</span><span class="n">9,755</span></div>
+          <div class="r"><span><code>handoff</code> profile</span><span class="d">−32%</span><span class="n">7,400</span></div>
+          <div class="r"><span><code>planner</code> profile</span><span class="d">−55%</span><span class="n">4,918</span></div>
+          <div class="r"><span><code>implementer</code> profile</span><span class="d">−58%</span><span class="n">4,561</span></div>
+        </div>
+      </div>
+      <div>
+        <h3>What didn't improve</h3>
+        <ul class="ruled">
+          <li><b>Failing submit, quiet checks: +3%.</b> The new per-file line counts cost more than the trimmed log saved.</li>
+          <li><b>Full brief after a failure, quiet checks: +1%.</b> Same cause; <code>detail: "full"</code> still returns everything.</li>
+          <li><b>Default tool list: only −10%.</b> The big cut needs a profile.</li>
+          <li><b>Big handoffs stay big.</b> A 20-item builder handoff still briefs at 12–16K characters; create now warns above 8,000.</li>
+          <li><b>Estimates, not a tokenizer.</b> Characters on a synthetic fixture; tokens are characters / 4.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="cols2" data-rv>
+      <div>
+        <h3>In practice: one real multi-agent build</h3>
+        <p style="margin-top:10px">50 handoffs over about two days in November 2026, counted from its handoff database. Each strip is one submission.</p>
+        <div class="units" id="units" data-watch role="img" aria-label="61 submissions: 44 verified and accepted, 7 verified then rejected, 7 failed the scope check, 3 failed a check"></div>
+        <ul class="ukey">
+          <li><span class="u done"></span><b>44</b> verified and accepted</li>
+          <li><span class="u rej"></span><b>7</b> verified, then rejected by the planner (reopened)</li>
+          <li><span class="u scope"></span><b>7</b> sent back: changed files outside the scope</li>
+          <li><span class="u check"></span><b>3</b> sent back: a check failed</li>
+        </ul>
+        <p class="note">10 of 61 submissions (16%) were stopped by the server. A small sample; verification catches only what its checks and scope cover.</p>
+      </div>
+      <div>
+        <h3>Built with itself</h3>
+        <p style="margin-top:10px">0.3.0 was built by agents passing work to each other through handproof: a planner, a builder and a tester in parallel, then a fresh reviewer and a security auditor, with a human approving the plan and the result.</p>
+        <div class="ruled">
+          <div class="r"><span>Tests (313 in 0.2.0)</span><span class="d">all passing</span><span class="n">533</span></div>
+          <div class="r"><span>Code reviews with a blocking issue</span><span class="d">of 3 runs</span><span class="n">0</span></div>
+          <div class="r"><span>Security findings, high or medium</span><span class="d">of 3 audits</span><span class="n">0</span></div>
+          <div class="r"><span>Fix rounds after review</span><span class="d">of 3 runs</span><span class="n">0</span></div>
+        </div>
+        <p class="note">The low findings and nits from each review are listed in the PR; the last run's are fixed there. The final hardening commit (533 tests) passed tests, typecheck and lint, but did not go through the review and security gates.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band field f-blue" id="setup" aria-labelledby="setup-h">
+  <div class="wrap">
+    <h2 id="setup-h">Set it up in the repo your agents share.</h2>
+    <ol class="steps" data-watch>
+      <li style="--i:0"><h3>Initialise</h3><p>Run <code>bunx handproof init</code>. It writes <code>.handproof/config.json</code>, adds runtime files to <code>.gitignore</code> and adds three Cursor commands.</p></li>
+      <li style="--i:1"><h3>Name your checks</h3><p>Set the commands the checks run (<code>test</code>, <code>typecheck</code>, <code>lint</code>…) and commit the config. Agents can name checks, never change them.</p></li>
+      <li style="--i:2"><h3>Connect each agent</h3><p>Give every session its own <code>HANDPROOF_AGENT</code> name. Any app can plan, implement or review.</p></li>
+    </ol>
+    <div class="table">
+      <table>
+        <thead><tr><th>App</th><th>Register the server</th><th>Start a handoff</th></tr></thead>
+        <tbody>
+          <tr><td data-l="App">Claude Code</td><td data-l="Register"><code>claude mcp add handproof -e HANDPROOF_AGENT=planner -e HANDPROOF_HARNESS=claude-code -- bunx handproof serve</code></td><td data-l="Start"><code>/mcp__handproof__create</code>, <code>/mcp__handproof__pickup</code>, <code>/mcp__handproof__review</code></td></tr>
+          <tr><td data-l="App">Cursor</td><td data-l="Register"><code>.cursor/mcp.json</code> running <code>bunx handproof serve</code> with <code>HANDPROOF_AGENT</code> set</td><td data-l="Start"><code>/handproof-create</code>, <code>/handproof-pickup</code>, <code>/handproof-review</code></td></tr>
+          <tr><td data-l="App">Codex CLI</td><td data-l="Register"><code>codex mcp add handproof --env HANDPROOF_AGENT=codex-impl --env HANDPROOF_HARNESS=codex -- bunx handproof serve</code></td><td data-l="Start">Ask it to call <code>handoff_claim</code></td></tr>
+          <tr><td data-l="App">Any MCP client</td><td data-l="Register"><code>bunx handproof serve</code> over stdio with <code>HANDPROOF_AGENT</code> set</td><td data-l="Start">Call the tools</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note" style="margin-top:18px">npm has 0.2.0; 0.3.0 is in review in <a href="https://github.com/muratbekj/handproof/pull/29">PR #29</a>.</p>
+  </div>
+</section>
+
+<section class="band" id="rules" aria-labelledby="rules-h">
+  <div class="wrap">
+    <h2 id="rules-h">What the server enforces, and where it stops.</h2>
+    <div class="rules">
+      <div>
+        <h3>Enforced</h3>
+        <ul>
+          <li><b>No shell commands in handoffs.</b> Checks run without a shell, with a timeout and output capped at 1 MiB per run.</li>
+          <li><b>The config is protected.</b> An implementer who edits <code>.handproof/config.json</code> fails the scope check.</li>
+          <li><b>Handoff text is marked as data.</b> It sits in a labelled block that tells the next agent it is not instructions.</li>
+          <li><b>Secrets are refused.</b> AWS, GitHub, Slack, Stripe and other keys are caught before anything is stored.</li>
+          <li><b>Local only.</b> One SQLite file per repo, stdio only, no daemon, no network listener.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Known limits</h3>
+        <ul>
+          <li><b>Checks prove only what they run.</b> Acceptance items without a check are the agent's own report. Read the diff.</li>
+          <li><b>Scope is the only guard on check files.</b> Keep test config and scripts out of the allowed scope unless the task is about them.</li>
+          <li><b>Verification runs in the caller's worktree.</b> A reviewer in another worktree checks their own files.</li>
+          <li><b>A review handoff verifies when its checks pass,</b> even if the verdict says changes needed.</li>
+          <li><b>Windows is untested.</b> CI runs on macOS and Linux.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band f-rack2 close" aria-labelledby="close-h">
+  <div class="wrap">
+    <h2 id="close-h">Hand off the next task with the checks attached.</h2>
+    <p class="lede" style="margin-top:14px">Free and open source under the MIT license.</p>
+    <div class="install" data-pass><span class="edge"></span><code id="cmd2">bunx handproof init</code><button class="btn" type="button" data-copy="cmd2">Copy</button></div>
+    <div class="actions"><a class="btn" href="https://github.com/muratbekj/handproof">GitHub repository</a><a class="btn line" href="https://www.npmjs.com/package/handproof">npm package</a></div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>handproof · MIT license</span>
+    <div><a href="https://github.com/muratbekj/handproof#readme">README</a><a href="https://github.com/muratbekj/handproof/issues">Issues</a><a href="https://github.com/muratbekj/handproof/blob/main/CONTRIBUTING.md">Contributing</a><a href="https://www.npmjs.com/package/handproof">npm</a></div>
+  </div>
+</footer>
+
+<script>
+{
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const TICK = '<svg viewBox="0 0 28 28" aria-hidden="true"><path d="M6 15l5 5 11-13"/></svg>';
+  const CROSS = '<svg viewBox="0 0 28 28" aria-hidden="true"><path d="M7 7l14 14M21 7L7 21"/></svg>';
+
+  /* the moving strip */
+  const board = document.getElementById("board");
+  const bays = [...board.querySelectorAll(".bay")];
+  const log = document.getElementById("log");
+  const strip = document.createElement("div");
+  strip.className = "strip";
+  strip.innerHTML = '<span class="edge"></span><div class="id"><b>#41</b></div><div class="what"><b>Add rate limiting to login</b><span class="who">planner → any</span></div><div class="state"><span class="st">open</span><div class="checks"><span class="ck" title="test">T</span><span class="ck" title="typecheck">C</span><span class="ck" title="lint">L</span></div></div>';
+  const who = strip.querySelector(".who"), st = strip.querySelector(".st");
+  const cks = [...strip.querySelectorAll(".ck")];
+  const setCk = (i, s) => {
+    const c = cks[i];
+    c.className = "ck" + (s ? " " + s : "");
+    c.innerHTML = "TCL"[i] + (s === "pass" ? TICK : s === "fail" ? CROSS : "");
+    const p = c.querySelector("path");
+    if (p && !reduce) { p.classList.add("draw"); requestAnimationFrame(() => requestAnimationFrame(() => p.classList.remove("draw"))); }
+  };
+  const move = (bay, colour) => {
+    const slot = bays[bay].querySelector(".slot");
+    const first = strip.isConnected ? strip.getBoundingClientRect() : null;
+    strip.className = "strip" + (colour ? " " + colour : "");
+    slot.prepend(strip);
+    bays.forEach((b, i) => b.classList.toggle("live", i === bay));
+    if (!first || reduce) return;
+    const last = strip.getBoundingClientRect();
+    const dx = first.left - last.left, dy = first.top - last.top;
+    if (!dx && !dy) return;
+    strip.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: "none" }], { duration: 520, easing: "cubic-bezier(.16,1,.3,1)" });
+  };
+  const R = ["run", "run", "run"], OK = ["pass", "pass", "pass"];
+  const STATES = [
+    { bay: 0, c: "", who: "planner → any", st: "open", ck: ["", "", ""], log: "created: Add rate limiting to login · scope src/auth/**" },
+    { bay: 1, c: "blue", who: "planner → cursor-impl", st: "claimed", ck: ["", "", ""], log: "claimed by cursor-impl, lease 30 min" },
+    { bay: 2, c: "blue", st: "checking", ck: R, log: "submitted: running test, typecheck, lint",
+      then: [["pass", "test passed"], ["pass", "test passed · typecheck passed"], ["fail", "test passed · typecheck passed · lint failed (2 errors)"]] },
+    { bay: 1, c: "pink", st: "sent back", ck: ["pass", "pass", "fail"], log: "changes requested: lint failed, back to cursor-impl" },
+    { bay: 2, c: "blue", st: "checking", ck: R, log: "resubmitted: running test, typecheck, lint",
+      then: [["pass", "test passed"], ["pass", "test passed · typecheck passed"], ["pass", "all checks passed · scope clean: 5 files in src/auth/**"]] },
+    { bay: 3, c: "white", st: "stamp", ck: OK, log: "verified: ready for review" },
+    { bay: 4, c: "white", st: "done", ck: OK, log: "accepted by the planner: done" }
+  ];
+  const BAY_STATE = [0, 1, 2, 5, 6];
+  let k = 0, playing = false, timers = [];
+  const clear = () => { timers.forEach(clearTimeout); timers = []; };
+  const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+  const show = (i, instant) => {
+    const S = STATES[i];
+    move(S.bay, S.c);
+    if (S.who) who.textContent = S.who;
+    if (i === 0) who.textContent = STATES[0].who;
+    if (S.st === "stamp") st.innerHTML = '<span class="stamp">verified</span>'; else st.textContent = S.st;
+    S.ck.forEach((c, j) => setCk(j, c));
+    log.textContent = S.log;
+    if (!S.then) return 0;
+    if (instant) { S.then.forEach(([c], j) => setCk(j, c)); log.textContent = S.then[2][1]; return 0; }
+    S.then.forEach(([c, msg], j) => later(() => { setCk(j, c); log.textContent = msg; }, 700 + j * 650));
+    return 700 + 3 * 650;
+  };
+  const pause = document.getElementById("pause");
+  const step = () => {
+    const extra = show(k);
+    k = (k + 1) % STATES.length;
+    later(step, 1700 + extra);
+  };
+  const play = () => { playing = true; log.setAttribute("aria-live", "off"); pause.textContent = "Pause"; step(); };
+  const halt = () => { playing = false; clear(); log.setAttribute("aria-live", "polite"); pause.textContent = "Play"; };
+  pause.addEventListener("click", () => (playing ? halt() : play()));
+  board.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => {
+    halt();
+    const i = BAY_STATE[+b.dataset.go];
+    show(i, true);
+    k = (i + 1) % STATES.length;
+  }));
+  if (reduce) { log.setAttribute("aria-live", "polite"); show(5, true); k = 6; pause.textContent = "Play"; }
+  else play();
+
+  /* evidence chart */
+  const DATA = {
+    chatty: { total: ["96,051 → 17,074", "characters per handoff with chatty checks (3 checks printing about 3 KB each): −82%"],
+      rows: [["handoff_get", "after 2 rounds", 39450, 3506], ["handoff_get", "after 1 round", 17757, 3338], ["handoff_get, full", "after 1 round", 17757, 10344], ["handoff_submit", "checks pass", 10754, 1747], ["handoff_submit", "a check fails", 10750, 3279], ["handoff_verify", "re-run", 10445, 1438], ["handoff_claim", "brief and rules", 5388, 3224]] },
+    quiet: { total: ["36,523 → 16,098", "characters per handoff with quiet checks (one prints 600 characters, two print nothing): −56%"],
+      rows: [["handoff_get", "after 2 rounds", 13938, 3506], ["handoff_get", "after 1 round", 9253, 3338], ["handoff_get, full", "after 1 round", 9253, 9368], ["handoff_submit", "checks pass", 2250, 1747], ["handoff_submit", "a check fails", 2246, 2303], ["handoff_verify", "re-run", 1941, 1438], ["handoff_claim", "brief and rules", 5388, 3224]] }
+  };
+  const fmt = (n) => n.toLocaleString("en-US");
+  const chart = document.getElementById("chart");
+  const motion = document.documentElement.classList.contains("mo");
+  const TOT = { chatty: [96051, 17074], quiet: [36523, 16098] };
+  let countRaf = 0;
+  const count = (key) => {
+    const [from, to] = TOT[key], el = document.getElementById("tot");
+    cancelAnimationFrame(countRaf);
+    if (!motion) { el.textContent = `${fmt(from)} → ${fmt(to)}`; return; }
+    const t0 = performance.now(), dur = 1300;
+    const f = (t) => {
+      const p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 4);
+      el.textContent = `${fmt(from)} → ${fmt(Math.round(from + (to - from) * e))}`;
+      if (p < 1) countRaf = requestAnimationFrame(f);
+    };
+    countRaf = requestAnimationFrame(f);
+  };
+  const draw = (key) => {
+    const d = DATA[key], max = 40000;
+    chart.innerHTML = d.rows.map(([name, sub, b, a]) => {
+      const pct = Math.round((a - b) / b * 100);
+      return `<div class="cr${a > b ? " worse" : ""}"><div class="lab"><code>${name}</code><small>${sub}</small></div>`
+        + `<div class="track" data-b="${b}" data-a="${a}"><div class="span" style="left:${b / max * 100}%;width:0%"></div><div class="dot b" style="left:${b / max * 100}%"></div><div class="dot a" style="left:${b / max * 100}%"></div></div>`
+        + `<div class="val"><b>${fmt(a)}</b><span>from ${fmt(b)} · ${pct > 0 ? "+" : "−"}${Math.abs(pct)}%</span></div></div>`;
+    }).join("");
+    const settle = () => chart.querySelectorAll(".track").forEach((t) => {
+      const b = +t.dataset.b, a = +t.dataset.a, lo = Math.min(a, b) / max * 100, hi = Math.max(a, b) / max * 100;
+      t.querySelector(".span").style.cssText = `left:${lo}%;width:${hi - lo}%`;
+      t.querySelector(".dot.a").style.left = `${a / max * 100}%`;
+    });
+    if (motion) { void chart.offsetWidth; requestAnimationFrame(() => requestAnimationFrame(settle)); } else settle();
+    document.getElementById("totcap").textContent = d.total[1];
+  };
+  let current = "chatty";
+  const segs = document.querySelectorAll("[data-set]");
+  segs.forEach((b) => b.addEventListener("click", () => { segs.forEach((x) => x.setAttribute("aria-pressed", String(x === b))); current = b.dataset.set; draw(current); count(current); }));
+  document.getElementById("tot").textContent = `${fmt(TOT.chatty[0])} → ${fmt(TOT.chatty[motion ? 0 : 1])}`;
+
+  let ui = 0;
+  document.getElementById("units").innerHTML = [["done", 44], ["rej", 7], ["scope", 7], ["check", 3]].map(([c, n]) => Array.from({ length: n }, () => `<span class="u ${c}" style="--i:${ui++}"></span>`).join("")).join("");
+
+  const evHead = document.querySelector(".ev-head");
+  if (motion && "IntersectionObserver" in window) {
+    const io = new IntersectionObserver((es) => es.forEach((e) => {
+      if (!e.isIntersecting) return;
+      e.target.classList.add("in");
+      if (e.target === chart) draw(current);
+      if (e.target === evHead) count(current);
+      io.unobserve(e.target);
+    }), { threshold: 0.2, rootMargin: "0px 0px -8% 0px" });
+    document.querySelectorAll("[data-rv],[data-watch],[data-pass]").forEach((el) => io.observe(el));
+    io.observe(chart);
+    io.observe(evHead);
+  } else {
+    document.querySelectorAll("[data-rv],[data-watch],[data-pass]").forEach((el) => el.classList.add("in"));
+    draw(current);
+  }
+
+  document.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", async () => {
+    const el = document.getElementById(b.dataset.copy);
+    try { await navigator.clipboard.writeText(el.textContent); b.textContent = "Copied"; }
+    catch { const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = "Selected"; }
+    setTimeout(() => { b.textContent = "Copy"; }, 1600);
+  }));
+}
+</script>
+</body>
+</html>

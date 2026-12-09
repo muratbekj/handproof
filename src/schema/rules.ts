@@ -63,6 +63,17 @@ function runRules(input: unknown, ctx: RuleContext): RuleOutcome {
   const files = asArray(field(field(input, "context"), "files"));
   files.forEach((f, i) => {
     const p = field(f, "path");
+    const lines = field(f, "lines");
+    if (typeof lines === "string") {
+      const m = /^([1-9]\d{0,8})(?:-([1-9]\d{0,8}))?$/.exec(lines);
+      if (m === null || (m[2] !== undefined && Number(m[1]) > Number(m[2]))) {
+        issues.push({
+          path: formatPath(["context", "files", i, "lines"]),
+          problem: `invalid line range '${lines}'`,
+          fix: 'use "N" or "N-M" with 1 <= N <= M',
+        });
+      }
+    }
     if (typeof p !== "string") return;
     const path = formatPath(["context", "files", i, "path"]);
     const norm = normalizeRepoPath(p, ctx.repoRoot);

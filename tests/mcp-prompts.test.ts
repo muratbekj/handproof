@@ -188,7 +188,7 @@ describe("MCP prompts (PLAN Step 3)", () => {
         expect(text.trimEnd().endsWith("```")).toBe(true);
 
         const got = await client.callTool({ name: "handoff_get", arguments: { id } });
-        const status = (got.structuredContent as { handoff: { status: string } }).handoff.status;
+        const status = (got.structuredContent as { status: string }).status;
         expect(status).toBe("claimed");
       });
     } finally {
@@ -216,13 +216,13 @@ describe("MCP prompts (PLAN Step 3)", () => {
         await client.connect(transport);
         try {
           await client.getPrompt({ name: "pickup", arguments: {} });
-          const first = await client.callTool({ name: "handoff_get", arguments: { id } });
+          const first = await client.callTool({ name: "handoff_get", arguments: { id, detail: "full" } });
           const lease1 = (first.structuredContent as { handoff: { claim: { leaseUntil: string } } }).handoff
             .claim.leaseUntil;
 
           advance(5);
           await client.getPrompt({ name: "pickup", arguments: {} });
-          const second = await client.callTool({ name: "handoff_get", arguments: { id } });
+          const second = await client.callTool({ name: "handoff_get", arguments: { id, detail: "full" } });
           const events = (second.structuredContent as { events: { type: string }[] }).events;
           expect(events.filter((e) => e.type === "claimed")).toHaveLength(1);
           const lease2 = (second.structuredContent as { handoff: { claim: { leaseUntil: string } } }).handoff
@@ -266,7 +266,7 @@ describe("MCP prompts (PLAN Step 3)", () => {
       plannerHandle.close();
 
       await withPromptClient(repo, AGENTS.planner, async (client) => {
-        const got = await client.callTool({ name: "handoff_get", arguments: { id } });
+        const got = await client.callTool({ name: "handoff_get", arguments: { id, detail: "full" } });
         const handoff = (
           got.structuredContent as {
             handoff: { status: string; claim: { by: { name: string }; leaseUntil: string } };
@@ -466,6 +466,7 @@ describe("MCP prompts (PLAN Step 3)", () => {
       const stub: HandoffService = {
         create: () => ({ ok: false, error: { error: "not_implemented", message: "stub" } }),
         list: () => ({ ok: true, value: [] }),
+        listPage: () => ({ ok: true, value: { handoffs: [], total: 0 } }),
         get: () => ({ ok: false, error: { error: "not_found", message: "stub" } }),
         claim: () => ({
           ok: false,

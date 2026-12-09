@@ -8,7 +8,15 @@ import type { ServiceError } from "../service/handoffs.ts";
  * The cast is a lie for the SDK's generic: handlers receive raw JSON and must call parseArgs.
  */
 export function looseInput<T extends z.ZodType>(schema: T): T {
-  const jsonSchema = schema["~standard"].jsonSchema;
+  const std = schema["~standard"].jsonSchema;
+  // zod adds a top-level $schema; it is optional in JSON Schema and costs tokens in every tools/list.
+  const strip =
+    (fn: (o: never) => Record<string, unknown>) =>
+    (o: never): Record<string, unknown> => {
+      const { $schema: _drop, ...rest } = fn(o);
+      return rest;
+    };
+  const jsonSchema = { input: strip(std.input), output: strip(std.output) };
   return {
     "~standard": {
       version: 1 as const,
@@ -31,4 +39,4 @@ export function parseArgs<T extends z.ZodType>(
   return { ok: false, error: { error: "validation_failed", message: `invalid input: ${summary}`, issues } };
 }
 
-export const HandoffId = z.string().min(1).describe("Handoff id, e.g. h_01JC3Z…");
+export const HandoffId = z.string().min(1).describe("Handoff id");

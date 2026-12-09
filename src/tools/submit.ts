@@ -1,29 +1,33 @@
 import type { McpServer } from "@modelcontextprotocol/server";
-import { type HandoffService, SubmitInputSchema, toSummary } from "../service/handoffs.ts";
+import * as z from "zod/v4";
+import { type HandoffService, SubmitInputSchema } from "../service/handoffs.ts";
 import { HandoffId, looseInput, parseArgs } from "./input.ts";
+import { submitPayload } from "./payloads.ts";
 import { fromResult, safelyAsync, toolErr } from "./result.ts";
 
-const SubmitArgs = SubmitInputSchema.extend({ id: HandoffId });
+const Detail = z
+  .enum(["summary", "full"])
+  .optional()
+  .describe('"summary" (default: passed checks without output, failed checks with the last 1500 characters) or "full"');
+
+const SubmitArgs = SubmitInputSchema.extend({ id: HandoffId, detail: Detail });
 
 export function registerSubmit(server: McpServer, service: HandoffService): void {
   server.registerTool(
     "handoff_submit",
     {
       description:
-        "Submit your work on a handoff you hold. This runs the configured checks and a scope diff against the repo " +
-        "and may take minutes; the handoff ends verified or changes_requested with the verification details.",
+        "Submit your work on a handoff you hold. Runs the checks and a scope diff (may take minutes); the handoff ends verified or changes_requested. " +
+        "Full check logs are at logPath.",
       inputSchema: looseInput(SubmitArgs),
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      annotations: { destructiveHint: false, openWorldHint: false },
     },
     (raw) =>
       safelyAsync("handoff_submit", async () => {
         const args = parseArgs(SubmitArgs, raw);
         if (!args.ok) return toolErr(args.error);
-        const { id, ...input } = args.value;
-        return fromResult(await service.submit(id, input), (v) => ({
-          handoff: toSummary(v.handoff),
-          verification: v.verification,
-        }));
+        const { id, detail, ...input } = args.value;
+        return fromResult(await service.submit(id, input), (v) => submitPayload(v.handoff, v.verification, detail));
       }),
   );
 }

@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { HandoffInput } from "../schema/handoff.ts";
-import { type HandoffService, toSummary } from "../service/handoffs.ts";
+import type { HandoffService } from "../service/handoffs.ts";
 import { looseInput } from "./input.ts";
 import { fromResult, safely } from "./result.ts";
 
@@ -11,7 +11,7 @@ export function registerCreate(server: McpServer, service: HandoffService): void
       description:
         "Create a structured handoff (goal, context, scope, acceptance criteria) for another agent to claim.",
       inputSchema: looseInput(HandoffInput),
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      annotations: { destructiveHint: false, openWorldHint: false },
     },
     // The service validates schema and business rules together, so raw args go straight through.
     (raw) =>
@@ -19,7 +19,9 @@ export function registerCreate(server: McpServer, service: HandoffService): void
         fromResult(service.create(raw), (v) => {
           const preexisting = v.handoff.repo.preexisting.length;
           return {
-            handoff: toSummary(v.handoff),
+            id: v.handoff.id,
+            title: v.handoff.title,
+            status: v.handoff.status,
             warnings: v.warnings,
             preexisting,
             ...(preexisting > 0

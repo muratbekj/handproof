@@ -5,6 +5,7 @@ import { HandoffsError } from "./errors.ts";
 import { CURSOR_COMMANDS, CURSOR_COMMANDS_DIR } from "./cursor-commands.ts";
 import { formatPath } from "./schema/errors.ts";
 import { AgentRef, Harness } from "./schema/handoff.ts";
+import { TOOL_PROFILES, type ToolProfile } from "./tools/profiles.ts";
 
 export interface RepoPaths {
   /** Absolute main-worktree root (or HANDPROOF_REPO). */
@@ -140,8 +141,12 @@ export const CheckDef = z.object({
 });
 export type CheckDef = z.infer<typeof CheckDef>;
 
+/** Characters of rendered brief above which create warns (about 2,000 tokens at chars/4). */
+export const DEFAULT_BRIEF_CHAR_WARN = 8000;
+
 export const ConfigSchema = z.object({
   leaseMinutes: z.number().int().positive().default(30),
+  briefCharWarn: z.number().int().positive().optional(),
   checks: z.record(CheckName, CheckDef).default({}),
 });
 export type Config = z.infer<typeof ConfigSchema>;
@@ -264,4 +269,17 @@ export function runInit(paths: RepoPaths): InitResult {
   }
 
   return result;
+}
+
+/** HANDPROOF_TOOLS: unset or blank is "all"; an unknown value fails at startup. */
+export function resolveToolProfile(env: NodeJS.ProcessEnv): ToolProfile {
+  const raw = env.HANDPROOF_TOOLS;
+  if (raw === undefined || raw.trim() === "") return "all";
+  const value = raw.trim();
+  const found = TOOL_PROFILES.find((p) => p === value);
+  if (found !== undefined) return found;
+  throw new HandoffsError(
+    "invalid_env",
+    `HANDPROOF_TOOLS=${raw} is not a tool profile; use one of: ${TOOL_PROFILES.join(", ")}`,
+  );
 }

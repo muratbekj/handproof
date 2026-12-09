@@ -1,4 +1,4 @@
-import { type Config, type RepoPaths, loadConfig } from "../config.ts";
+import { type Config, DEFAULT_BRIEF_CHAR_WARN, type RepoPaths, loadConfig } from "../config.ts";
 import { isHandoffsError } from "../errors.ts";
 import type { GitInfo } from "../git.ts";
 import { newHandoffId } from "../ids.ts";
@@ -8,11 +8,13 @@ import type { AgentRef, Handoff, Kind, Priority, Status } from "../schema/handof
 import { parseHandoffInput } from "../schema/rules.ts";
 import { isBusy } from "../store/db.ts";
 import type { HandoffEvent, HandoffRepo, NewEvent, StatePatch } from "../store/repo.ts";
+import { latestVerification, renderBrief } from "../render/markdown.ts";
 import { transition } from "./lifecycle.ts";
 import { type PruneOptions, type PruneReport, pruneLogs } from "./prune.ts";
 import { rolesFor } from "./roles.ts";
 import { snapshotDirty } from "../verify/scope.ts";
 import { scanSecrets, secretError } from "../verify/secrets.ts";
+import { trimVerification } from "../verify/trim.ts";
 import { type Verification, checksTimeoutSec, verifyHandoff } from "../verify/verify.ts";
 
 export type ServiceError = { error: string; message: string; [k: string]: unknown };
@@ -50,6 +52,65 @@ export interface ListOptions {
   /** Only handoffs linked to this task. */
   task?: string;
   limit?: number;
+  offset?: number;
+}
+
+const REJECT_COMMITS_MAX = 10;
+
+/** ` (commits: abc1234, def5678; files changed: 3)`, or "" when there is nothing to say. */
+function rejectSuffix(h: Handoff, events: HandoffEvent[]): string {
+  const parts: string[] = [];
+  const commits = (h.result?.commits ?? []).map((c) => c.slice(0, 7));
+  if (commits.length > 0) {
+    const shown = commits.slice(0, REJECT_COMMITS_MAX).join(", ");
+    const more = commits.length > REJECT_COMMITS_MAX ? `, +${commits.length - REJECT_COMMITS_MAX} more` : "";
+    parts.push(`commits: ${shown}${more}`);
+  }
+  const v = latestVerification(events.filter((e) => e.type === "verified"));
+  if (v !== null) parts.push(`files changed: ${v.scope.files.length}`);
+  return parts.length === 0 ? "" : ` (${parts.join("; ")})`;
+}
+
+const FIELD_WARN_CHARS = 1500;
+const FILES_WARN = 15;
+
+function sizeWarnings(h: Handoff): Issue[] {
+  const out: Issue[] = [];
+  const long = (path: string, text: string): void => {
+    if (text.length > FIELD_WARN_CHARS) {
+      out.push({
+        path,
+        problem: `${text.length} characters (warn above ${FIELD_WARN_CHARS})`,
+        fix: "move long text into a file and list it in context.files",
+      });
+    }
+  };
+  long("goal", h.goal);
+  long("context.summary", h.context.summary);
+  h.context.files.forEach((f, i) => {
+    long(`context.files[${i}].why`, f.why);
+  });
+  if (h.context.files.length > FILES_WARN) {
+    out.push({
+      path: "context.files",
+      problem: `${h.context.files.length} files listed (warn above ${FILES_WARN})`,
+      fix: "list only the files the implementer must read first",
+    });
+  }
+  return out;
+}
+
+function briefWarning(h: Handoff, config: Config): Issue[] {
+  const chars = renderBrief(h, []).length;
+  const limit = config.briefCharWarn ?? DEFAULT_BRIEF_CHAR_WARN;
+  if (chars <= limit) return [];
+  return [
+    {
+      path: "(brief)",
+      problem: `brief is ${chars} characters, about ${Math.ceil(chars / 4)} tokens at chars/4 (limit ${limit} characters)`,
+      fix: "link files with context.files and line ranges instead of pasting code; move logs to a file",
+    },
+  ];
 }
 
 export const SUMMARY_MAX = 4000;
@@ -58,16 +119,18 @@ export const COMMITS_MAX = 50;
 /** Structure of a submit request; acceptance coverage is checked against the handoff separately. */
 export const SubmitInputSchema = z.object({
   summary: z.string().describe(`What you did (1–${SUMMARY_MAX} chars)`),
-  commits: z.array(z.string()).max(COMMITS_MAX).optional().describe(`Commit shas (at most ${COMMITS_MAX})`),
+  commits: z.array(z.string()).max(COMMITS_MAX).optional().describe("Commit shas"),
   criteria: z
     .array(
       z.object({
-        id: z.string().describe("Acceptance criterion id, e.g. ac1"),
+        id: z.string(),
         met: z.boolean(),
         note: z.string().max(2000).optional(),
       }),
     )
-    .describe("One self-report per acceptance criterion, each id exactly once"),
+    .describe("One entry per acceptance criterion id"),
+  next_step: z.string().min(1).max(300).optional(),
+  open_questions: z.array(z.string().min(1).max(200)).max(5).optional(),
 });
 export type SubmitInput = z.infer<typeof SubmitInputSchema>;
 
@@ -76,6 +139,8 @@ export type ReviewDecision = "accept" | "reject";
 export interface HandoffService {
   create(raw: unknown): Result<{ handoff: Handoff; warnings: Issue[] }>;
   list(f?: ListOptions): Result<HandoffSummary[]>;
+  /** One tick; the same filters as list(), plus the total ignoring limit and offset. */
+  listPage(f?: ListOptions): Result<{ handoffs: HandoffSummary[]; total: number }>;
   get(id: string): Result<{ handoff: Handoff; events: HandoffEvent[] }>;
   claim(id?: string): Result<Handoff>;
   update(id: string, note: string): Result<Handoff>;
@@ -168,6 +233,16 @@ function scanCreateInput(raw: unknown) {
 
 export function createHandoffService(deps: ServiceDeps): HandoffService & HandoffAdmin {
   const { repo, config, paths, agent, git } = deps;
+
+  const listFilter = (f: ListOptions) => ({
+    status: f.status ?? DEFAULT_LIST_STATUSES,
+    ...(f.kind !== undefined ? { kind: f.kind } : {}),
+    ...(f.to !== undefined ? { to: f.to } : {}),
+    ...(f.mine === true ? { involving: agent.name } : {}),
+    ...(f.task !== undefined ? { task: f.task } : {}),
+    ...(f.limit !== undefined ? { limit: f.limit } : {}),
+    ...(f.offset !== undefined ? { offset: f.offset } : {}),
+  });
   const leaseMs = config.leaseMinutes * 60_000;
 
   const nowIso = (): string => deps.now().toISOString();
@@ -315,6 +390,8 @@ export function createHandoffService(deps: ServiceDeps): HandoffService & Handof
     const secrets = secretError([
       ...scanSecrets(parsed.data.summary, ["summary"]),
       ...scanSecrets(parsed.data.criteria, ["criteria"]),
+      ...scanSecrets(parsed.data.next_step, ["next_step"]),
+      ...scanSecrets(parsed.data.open_questions, ["open_questions"]),
     ]);
     return secrets === null ? ok(parsed.data) : fail(secrets);
   };
@@ -361,27 +438,26 @@ export function createHandoffService(deps: ServiceDeps): HandoffService & Handof
           createdAt: at,
           updatedAt: at,
         };
+        const warnings = [...parsed.warnings, ...sizeWarnings(handoff), ...briefWarning(handoff, config)];
         repo.insert(handoff, {
           at,
           actor: agent.name,
           type: "created",
           data: { title: handoff.title, kind: handoff.kind, to: handoff.to },
         });
-        return ok({ handoff, warnings: parsed.warnings });
+        return ok({ handoff, warnings });
       });
     },
 
     list(f = {}) {
+      return guarded(() => ok(repo.list(listFilter(f)).map(toSummary)));
+    },
+
+    listPage(f = {}) {
       return guarded(() => {
-        const rows = repo.list({
-          status: f.status ?? DEFAULT_LIST_STATUSES,
-          ...(f.kind !== undefined ? { kind: f.kind } : {}),
-          ...(f.to !== undefined ? { to: f.to } : {}),
-          ...(f.mine === true ? { involving: agent.name } : {}),
-          ...(f.task !== undefined ? { task: f.task } : {}),
-          ...(f.limit !== undefined ? { limit: f.limit } : {}),
-        });
-        return ok(rows.map(toSummary));
+        const filter = listFilter(f);
+        const handoffs = repo.list(filter).map(toSummary);
+        return ok({ handoffs, total: repo.count(filter) });
       });
     },
 
@@ -535,7 +611,11 @@ export function createHandoffService(deps: ServiceDeps): HandoffService & Handof
           }
           const checked = parseSubmit(h, raw);
           if (!checked.ok) return checked;
-          const { summary, criteria } = checked.value;
+          const { summary, criteria, next_step, open_questions } = checked.value;
+          const extra = {
+            ...(next_step !== undefined ? { nextStep: next_step } : {}),
+            ...(open_questions !== undefined ? { openQuestions: open_questions } : {}),
+          };
           const commits = checked.value.commits ?? [];
           // Same on-disk config the verification will load, so the deadline covers its timeouts.
           const timeoutSec = checksTimeoutSec(h, loadConfig(paths));
@@ -544,10 +624,10 @@ export function createHandoffService(deps: ServiceDeps): HandoffService & Handof
             ...h,
             status: t.to,
             claim: h.claim === null ? null : { ...h.claim, leaseUntil: deadline },
-            result: { summary, commits, criteria },
+            result: { summary, commits, criteria, ...extra },
             updatedAt: at,
           };
-          const ev: NewEvent = { at, actor: agent.name, type: "submitted", data: { summary, commits, deadline } };
+          const ev: NewEvent = { at, actor: agent.name, type: "submitted", data: { summary, commits, deadline, ...extra } };
           if (repo.transitionState(id, expectOf(h), { status: next.status, claim: next.claim, updatedAt: at, doc: next }, ev)) {
             submitted = next;
           }
@@ -581,7 +661,7 @@ export function createHandoffService(deps: ServiceDeps): HandoffService & Handof
           id,
           { status: "submitted", claimBy: me },
           { status: outcome.to, claim, updatedAt: end },
-          { at: end, actor: "system", type: verification.passed ? "verified" : "changes_requested", data: { verification } },
+          { at: end, actor: "system", type: verification.passed ? "verified" : "changes_requested", data: { verification: trimVerification(verification) } },
         );
         if (!won) {
           return fail({
@@ -610,7 +690,7 @@ export function createHandoffService(deps: ServiceDeps): HandoffService & Handof
           return fail({ error: "not_permitted", message: reason, reason });
         }
         const verification = await runVerification(h);
-        repo.appendEvent(id, { at: nowIso(), actor: agent.name, type: "verification", data: { verification, requestedAt: at } });
+        repo.appendEvent(id, { at: nowIso(), actor: agent.name, type: "verification", data: { verification: trimVerification(verification), requestedAt: at } });
         return ok({ verification });
       });
     },
@@ -643,7 +723,7 @@ export function createHandoffService(deps: ServiceDeps): HandoffService & Handof
               result: null,
               context: {
                 ...h.context,
-                tried: [...h.context.tried, { approach: h.result?.summary ?? "", outcome: `rejected: ${why}` }],
+                tried: [...h.context.tried, { approach: h.result?.summary ?? "", outcome: `rejected: ${why}${rejectSuffix(h, repo.events(id))}` }],
               },
               updatedAt: at,
             };

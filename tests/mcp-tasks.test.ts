@@ -59,8 +59,9 @@ describe("task MCP tools", () => {
     for (const n of ["task_create", "task_transition", "task_get", "task_list"]) expect(names).toContain(n);
     expect(names.some((n) => /approve|reject|cancel/.test(n) && n.startsWith("task_"))).toBe(false);
     const desc = tools.find((t) => t.name === "task_transition")?.description ?? "";
-    expect(desc).toContain("building → verifying: summary, commits, diff_lines");
+    // 0.3.0 (run B, §2.8): the move table left the description for the README Tasks section.
     expect(desc).toContain("handproof approve");
+    expect(desc).not.toContain("building → verifying");
   });
 
   test("drive a task to the plan gate; the gate refuses the lead", async () => {
@@ -104,10 +105,11 @@ describe("task MCP tools", () => {
     });
     const h = await call(c, "handoff_create", { ...validFixture, task: id });
     expect(h.isError).toBe(false);
-    const hid = (h.body.handoff as { id: string; task: string }).id;
-    expect((h.body.handoff as { task: string }).task).toBe(id);
+    const hid = h.body.id as string;
+    const full = await call(c, "handoff_get", { id: hid, detail: "full" });
+    expect((full.body.handoff as { task: string }).task).toBe(id);
 
-    const got = await call(c, "task_get", { id });
+    const got = await call(c, "task_get", { id, detail: "full" });
     expect((got.body.handoffs as { id: string }[]).map((x) => x.id)).toEqual([hid]);
     const md = String(got.body.markdown);
     expect(md).toContain("Approach: token bucket");

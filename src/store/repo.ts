@@ -44,6 +44,8 @@ export interface ListFilter {
   /** Only handoffs linked to this task. */
   task?: string;
   limit?: number;
+  /** Rows to skip after filtering; floored, < 0 or non-finite → 0. */
+  offset?: number;
 }
 
 export interface StatePatch {
@@ -59,6 +61,8 @@ export interface HandoffRepo {
   get(id: string): Handoff | null;
   /** Order: created_at ASC, id ASC. Limit default 50, max 200. */
   list(f: ListFilter): Handoff[];
+  /** Rows matching the same filters as list (status [] → 0); ignores limit and offset. */
+  count(f: ListFilter): number;
   /** Open handoffs addressed to agentName or "any"; priority high > normal > low, then created_at, id. */
   claimCandidates(agentName: string): Handoff[];
   /** Single conditional UPDATE (status open) + 'claimed' event. */
@@ -134,6 +138,34 @@ function clampLimit(limit: number | undefined): number {
 }
 
 const COLS = "id, status, claim_json, updated_at, doc";
+
+/** WHERE clause shared by list and count; null when the filter can match nothing (status []). */
+function whereOf(f: ListFilter): { sql: string; params: (string | number)[] } | null {
+  const where: string[] = [];
+  const params: (string | number)[] = [];
+  if (f.status !== undefined) {
+    if (f.status.length === 0) return null;
+    where.push(`status IN (${f.status.map(() => "?").join(", ")})`);
+    params.push(...f.status);
+  }
+  if (f.kind !== undefined) {
+    where.push("kind = ?");
+    params.push(f.kind);
+  }
+  if (f.to !== undefined) {
+    where.push("to_agent = ?");
+    params.push(f.to);
+  }
+  if (f.involving !== undefined) {
+    where.push("(from_agent = ? OR claim_by = ?)");
+    params.push(f.involving, f.involving);
+  }
+  if (f.task !== undefined) {
+    where.push("task_id = ?");
+    params.push(f.task);
+  }
+  return { sql: where.length > 0 ? `WHERE ${where.join(" AND ")}` : "", params };
+}
 
 export function createRepo(db: Db): HandoffRepo {
   const insertEvent = (id: string, ev: NewEvent): void => {
@@ -296,33 +328,22 @@ export function createRepo(db: Db): HandoffRepo {
     },
 
     list(f) {
-      const where: string[] = [];
-      const params: (string | number)[] = [];
-      if (f.status !== undefined) {
-        if (f.status.length === 0) return [];
-        where.push(`status IN (${f.status.map(() => "?").join(", ")})`);
-        params.push(...f.status);
-      }
-      if (f.kind !== undefined) {
-        where.push("kind = ?");
-        params.push(f.kind);
-      }
-      if (f.to !== undefined) {
-        where.push("to_agent = ?");
-        params.push(f.to);
-      }
-      if (f.involving !== undefined) {
-        where.push("(from_agent = ? OR claim_by = ?)");
-        params.push(f.involving, f.involving);
-      }
-      if (f.task !== undefined) {
-        where.push("task_id = ?");
-        params.push(f.task);
-      }
-      params.push(clampLimit(f.limit));
-      const sql = `SELECT ${COLS} FROM handoffs ${where.length > 0 ? `WHERE ${where.join(" AND ")}` : ""}
-        ORDER BY created_at ASC, id ASC LIMIT ?`;
-      return db.query<HandoffRow, (string | number)[]>(sql).all(...params).map(fromRow);
+      const w = whereOf(f);
+      if (w === null) return [];
+      const offset = typeof f.offset === "number" && Number.isFinite(f.offset) ? Math.max(0, Math.floor(f.offset)) : 0;
+      const sql = `SELECT ${COLS} FROM handoffs ${w.sql}
+        ORDER BY created_at ASC, id ASC LIMIT ? OFFSET ?`;
+      return db
+        .query<HandoffRow, (string | number)[]>(sql)
+        .all(...w.params, clampLimit(f.limit), offset)
+        .map(fromRow);
+    },
+
+    count(f) {
+      const w = whereOf(f);
+      if (w === null) return 0;
+      const row = db.query<{ n: number }, (string | number)[]>(`SELECT COUNT(*) AS n FROM handoffs ${w.sql}`).get(...w.params);
+      return row?.n ?? 0;
     },
 
     claimCandidates(agentName) {

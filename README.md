@@ -85,6 +85,7 @@ Every handoff moves through seven states:
 - `open`: waiting for an implementer. `claimed`: an agent holds a lease on it. `submitted`: verification is running. `changes_requested`: a check or the scope check failed; the implementer fixes and resubmits. `verified`: every check passed, scope is clean, every criterion is met. `done` and `cancelled` are final.
 - The only path to `done` runs through `verified`: an accept is refused on anything that hasn't passed verification.
 - Verification runs automatically on `handoff_submit`: each check named by an acceptance item, then a scope check of every file changed since the handoff's base commit (committed, staged, unstaged and untracked). Uncommitted changes that already existed when the handoff was created are recorded with their content hash and ignored unless they change afterwards.
+- The brief (what `handoff_get` and `handoff_claim` return) reads in this order: the Verification section first (checks, scope, and a **Files changed** block with `+added -removed` per file, at most 30 rows; an untracked file counts all its lines as added, and shows `bin` when it is binary, a symlink, over 1 MiB, or past the first 200 untracked files or 16 MiB read), then the handoff data: goal, decisions, tried, next step and open questions (when the last submit gave them), context, files (`path:lines` when a range was given), links, constraints, scope, pre-existing changes, acceptance, result, then the timeline. A reject keeps the attempt in `tried` as `rejected: <reason> (commits: abc1234, def5678; files changed: 3)`.
 - Leases (default 30 minutes) are renewed by any call the claimant makes; a lapsed lease reopens the handoff.
 - All state lives in one SQLite file per repository, `.handproof/handoffs.db`. Each harness starts its own stdio server process and every process for the same repo shares that file. There is no daemon.
 
@@ -95,6 +96,7 @@ Every handoff moves through seven states:
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `leaseMinutes` | positive integer | `30` | How long a claim lasts without a call from the claimant |
+| `briefCharWarn` | positive integer | `8000` | Characters of the rendered brief above which `handoff_create` adds a warning (about 2,000 tokens at chars/4); warns at create, never blocks |
 | `checks` | object | `{}` | Named checks; each name must match `^[a-z][a-z0-9_-]*$` |
 | `checks.<name>.run` | non-empty string | (required) | The command. Split into words like a shell would, but run without a shell: no pipes, globs, `&&` or variable expansion |
 | `checks.<name>.timeoutSec` | positive integer | `300` | Seconds before the check is killed and counted as failed |
@@ -119,6 +121,8 @@ Environment variables, set per harness in its MCP config:
 | `HANDPROOF_AGENT` | `anonymous` (`human-cli` for the CLI) | Agent name. Processes with the same name are the same agent. Names starting with `human` are humans: they may claim, review or cancel any handoff |
 | `HANDPROOF_HARNESS` | `other` | `claude-code`, `cursor`, `codex` or `other` |
 | `HANDPROOF_REPO` | the server's working directory | Path to the repository, when the harness starts the server elsewhere |
+| `HANDPROOF_TOOLS` | `all` | Which tools (and prompts) the server registers: `all` (all 14 tools: the 10 handoff tools and the 4 task tools), `handoff` (the 10 handoff tools), `implementer` (`handoff_claim`, `handoff_update`, `handoff_release`, `handoff_submit`, `handoff_verify`, `handoff_get`, `handoff_list`) or `planner` (`handoff_create`, `handoff_list`, `handoff_get`, `handoff_cancel`, `handoff_review`, `handoff_verify`). A smaller set means a smaller tool list in every request. Resources are the same in every profile. An unknown value stops `handproof serve` at startup. Profiles save tokens; they are not access control (any agent can start a server with `all`) |
+| `HANDPROOF_LOG_SIZES` | unset | `1` makes `handproof serve` print one line to stderr at startup with the size of its tool list (see [Measuring token cost](#measuring-token-cost)) |
 
 ## Tasks
 
@@ -163,19 +167,19 @@ Rules the server enforces:
 
 | Tool | Who may call it | Effect |
 | --- | --- | --- |
-| `handoff_create` | any agent | Validates and stores a new `open` handoff; returns its id, warnings and the count of pre-existing changes |
-| `handoff_list` | any agent | Summaries, filtered by status, kind, recipient or your involvement |
-| `handoff_get` | any agent | One handoff with its event timeline and markdown brief |
-| `handoff_claim` | an agent the handoff is addressed to (`to` is its name or `any`), or a human | `open` → `claimed` with a lease; with no id, claims the next one for you. Replies with the brief, working rules and the `handoff_submit` call to make |
-| `handoff_update` | the claimant | Adds a progress note and renews the lease |
-| `handoff_release` | the claimant | Gives it back: → `open` |
-| `handoff_cancel` | the creator or a human | `open` → `cancelled` (final) |
-| `handoff_submit` | the claimant | Records the result and runs verification: → `verified` or `changes_requested` |
-| `handoff_verify` | the claimant, the creator or a human | Re-runs verification and logs it; never changes status |
-| `handoff_review` | the creator or a human | `verified` → `done` (accept) or → `open` (reject, with a reason that is added to `context.tried`) |
+| `handoff_create` | any agent | Validates and stores a new `open` handoff; replies with `{ id, title, status, warnings, preexisting }` (plus `note` when there are pre-existing changes). `context.files[].lines` (`"120"` or `"120-180"`) points at a line range. Non-blocking warnings (in `warnings`) when the brief is over `briefCharWarn` characters, more than 15 files are listed, or `goal`, `context.summary` or a file's `why` is over 1,500 characters |
+| `handoff_list` | any agent | `{ handoffs, total }`, oldest first, filtered by status, kind, recipient, task or your involvement. Rows are `{ id, title, status, to, claimBy }`; `detail: "full"` returns every summary field. `limit` and `offset` page through the rows; `total` counts all matches |
+| `handoff_get` | any agent | `{ id, status, markdown }`: the markdown brief has the goal, decisions, latest verification and timeline. `detail: "full"` adds the whole document and every event |
+| `handoff_claim` | an agent the handoff is addressed to (`to` is its name or `any`), or a human | `open` → `claimed` with a lease; with no id, claims the next one for you. Replies with `{ id, status, leaseUntil, markdown }`; the markdown is the brief, working rules and the `handoff_submit` call to make |
+| `handoff_update` | the claimant | Adds a progress note and renews the lease; replies with `{ id, status, leaseUntil }` |
+| `handoff_release` | the claimant | Gives it back: → `open`; replies with `{ id, status }` |
+| `handoff_cancel` | the creator or a human | `open` → `cancelled` (final); replies with `{ id, status }` |
+| `handoff_submit` | the claimant | Records the result and runs verification: → `verified` or `changes_requested`. Optional `next_step` (≤ 300 chars) and `open_questions` (≤ 5, each ≤ 200 chars) are shown in the brief. Passed checks come back without output, failed checks with their last 1500 characters (the full log is at `logPath`); `detail: "full"` returns every tail untrimmed |
+| `handoff_verify` | the claimant, the creator or a human | Re-runs verification and logs it; never changes status. Same `detail` as `handoff_submit` |
+| `handoff_review` | the creator or a human | `verified` → `done` (accept) or → `open` (reject, with a reason that is added to `context.tried` together with the attempt's commit shas and changed-file count); replies with `{ id, status }` |
 | `task_create` | any agent | A new task (`goal`, `risk` low or normal) in `new`; the caller becomes its lead |
 | `task_transition` | the task's creator | One lead move with its payload (see [Tasks](#tasks)); replies with the next allowed moves |
-| `task_get` | any agent | One task with its timeline, linked handoffs and markdown |
+| `task_get` | any agent | `{ id, status, markdown }`: timeline, payloads and linked handoffs as markdown. `detail: "full"` adds the task document, events and handoffs |
 | `task_list` | any agent | Task summaries (default: unfinished) |
 
 `handoff_create` takes an optional `task` id, and `handoff_list` an optional `task` filter.
@@ -191,6 +195,14 @@ Rules the server enforces:
 ### Prompts
 
 In Claude Code the prompts are `/mcp__handproof__create`, `/mcp__handproof__pickup` and `/mcp__handproof__review`; in Cursor, use the matching custom commands `/handproof-create`, `/handproof-pickup` and `/handproof-review` that `init` writes to `.cursor/commands/` (the Cursor Agent CLI lists MCP prompts only under `/mcp` → handproof). Each custom command tells the agent which tools to call, so it does what the matching prompt does, and an id or `accept`/`reject` typed after it works the same way. Prompt arguments are all optional and a single word. Clients without prompt support (Codex, as far as its docs say) can use the tools directly: `handoff_claim`'s reply ends with the same working rules and `handoff_submit` call that `pickup` gives.
+
+Which profiles of [`HANDPROOF_TOOLS`](#config-reference) register each prompt, and which tools each Cursor command calls (a profile without them can't run the command):
+
+| Prompt | Registered under | Cursor command needs |
+| --- | --- | --- |
+| `create` | `all`, `handoff`, `planner` | `handoff_create` |
+| `pickup` | `all`, `handoff`, `implementer` | `handoff_claim` and `handoff_submit` |
+| `review` | `all`, `handoff`, `planner` | `handoff_list`, `handoff_get` and `handoff_review` |
 
 | Prompt | Arguments | Effect |
 | --- | --- | --- |
@@ -209,6 +221,7 @@ handproof ls [--all] [--status open,claimed]     # table of handoffs
 handproof show <id>                              # markdown brief
 handproof review <id> accept|reject [reason...]  # accept or reject a verified handoff
 handproof prune [--older-than 30d] [--dry-run]   # delete old check logs of done/cancelled handoffs
+handproof stats [<id>] [--json]                  # approximate size of what the tools return per handoff
 handproof wait <id>... [--until verified,changes_requested] [--timeout 30m]
                                                 # block until a status changes (or reaches --until)
 handproof task ls [--all] [--status s,...]       # table of tasks
@@ -223,9 +236,34 @@ handproof reject <id> <comment...>               # send a task back from its gat
 
 `handproof wait` polls the database once a second (no tokens spent while it waits) and prints `<id> <status>` for each handoff that met the condition. Without `--until` it returns when any given handoff's status differs from its status at start; with `--until <s>[,<s>]` it returns when one is in that set (immediately if one already is). Each poll first expires lapsed leases, so a crashed claimant doesn't leave it hanging. `--timeout <N>s|<N>m|<N>h` gives up after that long: every id is printed with `(timeout)` and the exit code is 124. Ctrl-C exits with 130.
 
+### Measuring token cost
+
+Every tool call puts its response into the agent's context, and the tool list is sent on every session. Three ways to see how much:
+
+- `bun run measure:tokens` (from a clone of this repo; `--json` for machine-readable output) builds a throwaway git repo, runs one handoff through its whole lifecycle with a verbose and a quiet set of checks, and prints the size of every response, plus the size of the tool list. Run it before and after a change to compare.
+- `handproof stats [<id>] [--json]` prints, for each open handoff (or one handoff of any status), the size of what `handoff_get`, `handoff_get` with `detail: "full"`, `handoff_claim` and the latest `handoff_verify` would return right now. It reads a temporary copy of `.handproof/handoffs.db` and never opens or writes the live database, so it is safe while agents are working.
+- `HANDPROOF_LOG_SIZES=1 handproof serve` prints `handproof: tool list is <n> characters (about <n/4> tokens at chars/4)` to stderr before serving. Set it in the harness's MCP config to see what the tool list costs there.
+
+All sizes are characters of JSON. Tokens are estimated as characters divided by 4 (rounded up), written `chars/4`. That is good for comparing runs, not for a bill: Claude 5 counts about 2x that on JSON.
+
 ### Disk usage
 
 Check logs grow with every verification run, up to 1 MiB per check run, under `.handproof/runs/`. Use `handproof prune` to remove old ones (default: older than 30 days). The database stays small and is never pruned.
+
+## Upgrading from 0.2
+
+0.3 makes tool responses smaller by default. Each change has a way back to the 0.2 shape or content.
+
+- **`handoff_get`** returns `{ id, status, markdown }`. The markdown brief already holds the handoff and its timeline. Pass `detail: "full"` for the 0.2 shape `{ handoff, events, markdown }`.
+- **`task_get`** returns `{ id, status, markdown }`. Pass `detail: "full"` for `{ task, events, handoffs, markdown }`.
+- **`handoff_submit` and `handoff_verify`** return a trimmed verification: a passed check has `outputTail: ""`, a failed check keeps its last 1500 characters behind a `[handproof] last 1500 characters shown; full output in logPath` line. Pass `detail: "full"` to get every tail untrimmed. The log files under `.handproof/runs/` always hold the whole output.
+- **Stored events** (`verified`, `changes_requested`, `verification`) are now written in the trimmed form, so briefs and timelines are shorter. Events are append-only: rows written by 0.2 keep their long tails, and every reader accepts both. `detail: "full"` returns the untrimmed result of that run only; it is not stored.
+- **`handoff_claim`** returns `{ id, status, leaseUntil, markdown }` instead of `{ handoff, markdown }`. The markdown is unchanged, byte for byte; the claimed document is no longer sent twice. Errors (`already_claimed`, `not_addressed_to_you`, `nothing_to_claim`) are unchanged.
+- **`handoff_list`** returns `{ handoffs, total }` with rows `{ id, title, status, to, claimBy }`. `total` is the number of matches ignoring `limit` and `offset`; the new `offset` argument pages through them. Pass `detail: "full"` for the 0.2 rows (every summary field).
+- **Acknowledgements:** `handoff_update` returns `{ id, status, leaseUntil }`; `handoff_release`, `handoff_cancel` and `handoff_review` return `{ id, status }`; `handoff_create` returns `{ id, title, status, warnings, preexisting }` (plus `note` as before) and no longer returns the summary. Use `handoff_get` for the rest. Errors are unchanged.
+- **Shorter tool list:** `$schema` is gone from every input schema, `task_transition` points to the [Tasks](#tasks) section for each move's fields instead of listing them, and several descriptions are shorter. `HANDPROOF_TOOLS` (see the config reference) can shrink it further.
+- **Brief order and new optional fields:** the Verification section (with a Files changed block) comes before the handoff data, and goal, decisions, tried, next step and open questions lead the data. `handoff_submit` takes optional `next_step` and `open_questions`, `context.files[]` takes an optional `lines` range, and a reject records commits and file count in `tried`. `handoff_create` adds non-blocking size warnings (config `briefCharWarn`).
+- **Compact text copy:** the text block of every tool result is `JSON.stringify` without indentation (the same data as `structuredContent`, no pretty-printing).
 
 ## Security
 

@@ -17,6 +17,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tests/run-c-docs.test.ts (AC57) diffs against the 0.2.0 commit
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.0

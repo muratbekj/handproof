@@ -1,6 +1,6 @@
 {
   "name": "handproof",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A typed, verifiable handoff contract between coding agents over MCP",
   "license": "MIT",
   "author": "muratbekj",
@@ -39,7 +39,8 @@
     "prepack": "bun run build",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "measure:tokens": "bun scripts/measure-tokens.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",
