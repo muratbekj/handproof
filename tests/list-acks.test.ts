@@ -370,12 +370,13 @@ describe("AC35: error results of list, update, release, cancel, review, create a
     expectError(tool, rig.workerSvc.service.release(id, "giving it back"));
   });
 
-  test("cancel of a claimed handoff", async () => {
+  test("cancel of a claimed handoff without a reason", async () => {
     const [id] = await createMany(1);
     if (id === undefined) throw new Error("setup");
     await call(rig.worker, "handoff_claim", { id });
-    const tool = await call(rig.planner, "handoff_cancel", { id, reason: "no longer needed" });
-    expectError(tool, rig.plannerSvc.service.cancel(id, "no longer needed"));
+    const tool = await call(rig.planner, "handoff_cancel", { id });
+    expectError(tool, rig.plannerSvc.service.cancel(id));
+    expect(tool.body.error).toBe("validation_failed");
   });
 
   test("review of a handoff that is not verified", async () => {

@@ -77,6 +77,7 @@ Every handoff moves through seven states:
 | `open` | `cancelled` | the creator or a human cancels it |
 | `claimed`, `changes_requested` | `submitted` | the claimant submits |
 | `claimed`, `changes_requested` | `open` | the claimant releases it, or the lease expires |
+| `claimed`, `changes_requested` | `cancelled` | the creator or a human cancels it, with a reason (the event records who held it) |
 | `submitted` | `verified` | every check passes, scope is clean, every criterion is met |
 | `submitted` | `changes_requested` | verification fails (or is interrupted) |
 | `verified` | `done` | the creator or a human accepts |
@@ -167,13 +168,13 @@ Rules the server enforces:
 
 | Tool | Who may call it | Effect |
 | --- | --- | --- |
-| `handoff_create` | any agent | Validates and stores a new `open` handoff; replies with `{ id, title, status, warnings, preexisting }` (plus `note` when there are pre-existing changes). `context.files[].lines` (`"120"` or `"120-180"`) points at a line range. Non-blocking warnings (in `warnings`) when the brief is over `briefCharWarn` characters, more than 15 files are listed, or `goal`, `context.summary` or a file's `why` is over 1,500 characters |
+| `handoff_create` | any agent | Validates and stores a new `open` handoff; replies with `{ id, title, status, warnings, preexisting }` (plus `note` when there are pre-existing changes). `context.files` is optional (default `[]`); `context.files[].lines` (`"120"` or `"120-180"`) points at a line range. Non-blocking warnings (in `warnings`) when the brief is over `briefCharWarn` characters, more than 15 files are listed, or `goal`, `context.summary` or a file's `why` is over 1,500 characters |
 | `handoff_list` | any agent | `{ handoffs, total }`, oldest first, filtered by status, kind, recipient, task or your involvement. Rows are `{ id, title, status, to, claimBy }`; `detail: "full"` returns every summary field. `limit` and `offset` page through the rows; `total` counts all matches |
 | `handoff_get` | any agent | `{ id, status, markdown }`: the markdown brief has the goal, decisions, latest verification and timeline. `detail: "full"` adds the whole document and every event |
 | `handoff_claim` | an agent the handoff is addressed to (`to` is its name or `any`), or a human | `open` → `claimed` with a lease; with no id, claims the next one for you. Replies with `{ id, status, leaseUntil, markdown }`; the markdown is the brief, working rules and the `handoff_submit` call to make |
 | `handoff_update` | the claimant | Adds a progress note and renews the lease; replies with `{ id, status, leaseUntil }` |
 | `handoff_release` | the claimant | Gives it back: → `open`; replies with `{ id, status }` |
-| `handoff_cancel` | the creator or a human | `open` → `cancelled` (final); replies with `{ id, status }` |
+| `handoff_cancel` | the creator or a human | `open`, `claimed` or `changes_requested` → `cancelled` (final; a reason is required once claimed, and the claim ends); replies with `{ id, status }` |
 | `handoff_submit` | the claimant | Records the result and runs verification: → `verified` or `changes_requested`. Optional `next_step` (≤ 300 chars) and `open_questions` (≤ 5, each ≤ 200 chars) are shown in the brief. Passed checks come back without output, failed checks with their last 1500 characters (the full log is at `logPath`); `detail: "full"` returns every tail untrimmed |
 | `handoff_verify` | the claimant, the creator or a human | Re-runs verification and logs it; never changes status. Same `detail` as `handoff_submit` |
 | `handoff_review` | the creator or a human | `verified` → `done` (accept) or → `open` (reject, with a reason that is added to `context.tried` together with the attempt's commit shas and changed-file count); replies with `{ id, status }` |

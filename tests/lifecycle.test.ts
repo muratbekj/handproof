@@ -36,6 +36,7 @@ const TABLE: readonly ExpectedTransition[] = [
   { from: "claimed", action: "release", to: "open", who: ["claimant"] },
   { from: "claimed", action: "submit", to: "submitted", who: ["claimant"] },
   { from: "claimed", action: "expire", to: "open", who: ["system"] },
+  { from: "claimed", action: "cancel", to: "cancelled", who: ["creator", "human"] },
   {
     from: "changes_requested",
     action: "update",
@@ -60,6 +61,7 @@ const TABLE: readonly ExpectedTransition[] = [
     to: "open",
     who: ["system"],
   },
+  { from: "changes_requested", action: "cancel", to: "cancelled", who: ["creator", "human"] },
   {
     from: "submitted",
     action: "verify_pass",

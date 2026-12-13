@@ -6,14 +6,14 @@ import { fromResult, safely, toolErr } from "./result.ts";
 
 const CancelArgs = z.object({
   id: HandoffId,
-  reason: z.string().min(1).max(500).optional().describe("Why it is cancelled (1–500 chars)"),
+  reason: z.string().min(1).max(500).optional().describe("Why (1–500 chars); required once claimed"),
 });
 
 export function registerCancel(server: McpServer, service: HandoffService): void {
   server.registerTool(
     "handoff_cancel",
     {
-      description: "Cancel an open handoff you created (humans may cancel any open handoff); this is final.",
+      description: "Cancel a handoff you created that is open, claimed or changes_requested (humans: any); final.",
       inputSchema: looseInput(CancelArgs),
       annotations: { destructiveHint: true, openWorldHint: false },
     },

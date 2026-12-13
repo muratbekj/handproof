@@ -38,7 +38,8 @@ export const HandoffInput = z.object({
     summary: z.string().min(40),
     files: z
       .array(z.object({ path: z.string(), why: z.string(), lines: z.string().optional().describe("Line range, e.g. 120-180") }))
-      .max(30),
+      .max(30)
+      .default([]),
     decisions: z.array(z.string()).default([]), // fixed, don't revisit
     tried: z.array(z.object({ approach: z.string(), outcome: z.string() })).default([]),
     links: z.array(z.url()).default([]),

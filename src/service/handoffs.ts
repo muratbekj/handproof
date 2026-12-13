@@ -307,8 +307,8 @@ export function createHandoffService(deps: ServiceDeps): HandoffService & Handof
     action: ClaimantAction,
     at: string,
     makeClaim: (h: Handoff) => Handoff["claim"],
-    data: Record<string, unknown>,
-    inputError: ServiceError | null,
+    data: Record<string, unknown> | ((h: Handoff) => Record<string, unknown>),
+    inputError: ServiceError | null | ((h: Handoff) => ServiceError | null),
   ): Result<Handoff> => {
     for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
       const h = repo.get(id);
@@ -325,13 +325,14 @@ export function createHandoffService(deps: ServiceDeps): HandoffService & Handof
         return fail({ error: t.code, message: t.reason, reason: t.reason });
       }
       // Input is judged after the tick and the state check, so a lapsed lease reports lease_expired.
-      if (inputError !== null) return fail(inputError);
+      const bad = typeof inputError === "function" ? inputError(h) : inputError;
+      if (bad !== null) return fail(bad);
       const claim = makeClaim(h);
       const ev: NewEvent = {
         at,
         actor: agent.name,
         type: EVENT_FOR[action],
-        data,
+        data: typeof data === "function" ? data(h) : data,
       };
       const expect = h.claim === null ? { status: h.status } : { status: h.status, claimBy: h.claim.by.name };
       if (repo.transitionState(id, expect, { status: t.to, claim, updatedAt: at }, ev)) {
@@ -557,8 +558,24 @@ export function createHandoffService(deps: ServiceDeps): HandoffService & Handof
           "cancel",
           at,
           () => null,
-          reason === undefined ? {} : { reason },
-          issue === null ? null : validationFailed([issue]),
+          // A claimed or sent-back handoff ends someone's work: record whose, and require a reason.
+          (h) => ({
+            ...(reason === undefined ? {} : { reason }),
+            ...(h.claim === null ? {} : { claimant: h.claim.by.name }),
+          }),
+          (h) => {
+            if (issue !== null) return validationFailed([issue]);
+            if (h.claim !== null && reason === undefined) {
+              return validationFailed([
+                {
+                  path: "reason",
+                  problem: `required to cancel a ${h.status} handoff (claimed by ${h.claim.by.name})`,
+                  fix: "say why it is cancelled (1–500 chars), e.g. what you accepted from the work",
+                },
+              ]);
+            }
+            return null;
+          },
         ),
       );
     },

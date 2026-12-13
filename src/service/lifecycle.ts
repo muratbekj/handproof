@@ -37,10 +37,12 @@ export const TRANSITIONS: readonly Transition[] = Object.freeze([
   row("claimed", "release", "open", ["claimant"]),
   row("claimed", "submit", "submitted", ["claimant"]),
   row("claimed", "expire", "open", ["system"]),
+  row("claimed", "cancel", "cancelled", ["creator", "human"]), // reason required (service)
   row("changes_requested", "update", "changes_requested", ["claimant"]),
   row("changes_requested", "release", "open", ["claimant"]),
   row("changes_requested", "submit", "submitted", ["claimant"]),
   row("changes_requested", "expire", "open", ["system"]),
+  row("changes_requested", "cancel", "cancelled", ["creator", "human"]), // reason required (service)
   row("submitted", "verify_pass", "verified", ["system"]),
   row("submitted", "verify_fail", "changes_requested", ["system"]),
   row("submitted", "expire", "changes_requested", ["system"]), // verification interrupted (deadline passed)
