@@ -14,6 +14,7 @@ import { isHandoffsError } from "./errors.ts";
 import { createServer } from "./server.ts";
 import { toolListChars } from "./tools/size.ts";
 import { openService } from "./service/open.ts";
+import { killActiveChecks } from "./verify/command.ts";
 import { VERSION } from "./version.ts";
 
 const USAGE = `usage: handproof <command>
@@ -89,23 +90,32 @@ async function cmdServe(env: NodeJS.ProcessEnv, cwd: string): Promise<number> {
       process.stderr.write(`handproof: could not measure tool list: ${err instanceof Error ? err.message : String(err)}\n`);
     }
   }
-  const handle = serveStdio(() => createServer({ paths, config, agent, service: opened.service, tasks: opened.tasks, tools }), {
+  serveStdio(() => createServer({ paths, config, agent, service: opened.service, tasks: opened.tasks, tools }), {
     onerror: (err) => {
       console.error(`handproof: ${err.message}`);
     },
   });
-  // serveStdio closes itself on stdin EOF; resolve then so the caller can finish.
-  await new Promise<void>((resolveDone) => {
-    const done = (): void => {
-      resolveDone();
-    };
-    process.stdin.once("end", done);
-    process.stdin.once("close", done);
-    process.once("SIGINT", done);
-    process.once("SIGTERM", done);
-  });
-  await handle.close().catch(() => undefined);
-  opened.close();
+  // One shutdown for every way the server can be told to stop. It kills the running check groups and
+  // exits at once, without awaiting an in-flight submit (that would start the next check after the first
+  // died). The committed 'submitted' event with a dead pid is what the next tick turns into
+  // verification_interrupted. serveStdio's own data listener keeps stdin flowing so 'end' can fire.
+  let stopping = false;
+  const shutdown = (): void => {
+    if (stopping) return;
+    stopping = true;
+    killActiveChecks();
+    try {
+      opened.close();
+    } catch {
+      // exiting anyway
+    }
+    process.exit(0);
+  };
+  process.on("exit", killActiveChecks);
+  process.stdin.once("end", shutdown);
+  process.stdin.once("close", shutdown);
+  for (const sig of ["SIGTERM", "SIGHUP", "SIGINT"] as const) process.once(sig, shutdown);
+  await new Promise<void>(() => undefined);
   return 0;
 }
 
@@ -440,7 +450,7 @@ async function cmdWait(args: string[], env: NodeJS.ProcessEnv, cwd: string): Pro
   }
 }
 
-/** CLI entry. Returns the process exit code; never calls process.exit itself. */
+/** CLI entry. Returns the process exit code; never calls process.exit itself, except `serve`, whose shutdown (signal or stdin end) kills the running checks and exits. */
 export async function main(argv: string[], env: NodeJS.ProcessEnv, cwd: string): Promise<number> {
   const [cmd, ...rest] = argv;
   try {

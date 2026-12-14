@@ -126,7 +126,6 @@ export function currentVerifier(host: string | null): Verifier | null {
 function confirmedDead(pid: number): boolean {
   if (process.platform === "darwin") {
     const res = Bun.spawnSync(["ps", "-o", "stat=", "-p", String(pid)]);
-    if (res.exitCode === null) return false;
     const stat = res.stdout.toString().trim();
     return stat === "" || stat.startsWith("Z");
   }
