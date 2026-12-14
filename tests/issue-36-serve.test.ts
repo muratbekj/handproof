@@ -99,7 +99,7 @@ function killProcessGroup(shPid: number): void {
 
 function stdinSink(proc: ReturnType<typeof Bun.spawn>): FileSink {
   const stdin = proc.stdin;
-  if (typeof stdin === "number") {
+  if (stdin === undefined || typeof stdin === "number") {
     throw new Error("expected piped stdin on server process");
   }
   return stdin;
@@ -357,7 +357,9 @@ describe("issue #36 serve and check registry (AC 15–18)", () => {
         const deadline = submitted?.data.deadline;
         expect(deadline).toBeTypeOf("string");
         if (typeof deadline !== "string") throw new Error("submitted deadline missing");
-        const verificationMs = (SIGKILL_LONG_CONFIG.checks.slowgroup.timeoutSec + 60) * 1000;
+        const slowCheck = SIGKILL_LONG_CONFIG.checks.slowgroup;
+        if (slowCheck === undefined) throw new Error("slowgroup check missing from config");
+        const verificationMs = (slowCheck.timeoutSec + 60) * 1000;
         expect(Date.parse(deadline)).toBeGreaterThanOrEqual(beforeSubmit + verificationMs);
         expect(Date.parse(deadline)).toBeGreaterThan(Date.now());
         const ev = reader.repo.events(id).find((e) => e.type === "verification_interrupted");
