@@ -62,7 +62,7 @@ let darwinProcPidInfo: ProcPidInfo | null | undefined;
 function loadProcPidInfo(): ProcPidInfo | null {
   if (darwinProcPidInfo !== undefined) return darwinProcPidInfo;
   try {
-    const lib = dlopen("libSystem.B.dylib", {
+    const lib = dlopen("/usr/lib/libSystem.B.dylib", {
       proc_pidinfo: { args: ["i32", "i32", "u64", "ptr", "i32"], returns: "i32" },
     });
     darwinProcPidInfo = (pid, flavor, arg, buf, size) => lib.symbols.proc_pidinfo(pid, flavor, arg, ptr(buf), size);
