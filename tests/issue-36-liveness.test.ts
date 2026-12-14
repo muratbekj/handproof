@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createHmac } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { loadConfig, type Config } from "../src/config";
@@ -184,7 +185,8 @@ describe("issue #36 liveness — service (AC 1–10)", () => {
 
         const submitted = worker.repo.events(id).find((e) => e.type === "submitted");
         expect(submitted).toBeDefined();
-        const data = submitted!.data;
+        if (submitted === undefined) throw new Error("missing submitted event");
+        const data = submitted.data;
         expect(data.summary).toBe(SUMMARY);
         expect(data.commits).toEqual([]);
         expect(data.deadline).toBeTypeOf("string");
@@ -225,7 +227,8 @@ describe("issue #36 liveness — service (AC 1–10)", () => {
           if (!done2.ok) return;
           const ev = w2.repo.events(id2).find((e) => e.type === "submitted");
           expect(ev).toBeDefined();
-          expect(ev!.data).not.toHaveProperty("verifier");
+          if (ev === undefined) throw new Error("missing submitted event");
+          expect(ev.data).not.toHaveProperty("verifier");
           w2.close();
         } finally {
           repo2.cleanup();
@@ -256,8 +259,10 @@ describe("issue #36 liveness — service (AC 1–10)", () => {
 
         const events = interruptEvents(reader.repo, id);
         expect(events).toHaveLength(1);
-        expect(events[0]!.actor).toBe("system");
-        expect(events[0]!.data).toEqual({
+        const interrupted = events[0];
+        if (interrupted === undefined) throw new Error("expected verification_interrupted");
+        expect(interrupted.actor).toBe("system");
+        expect(interrupted.data).toEqual({
           claimBy,
           deadline,
           leaseUntil: leaseAfterTick(now, PHASE2_HOST_CONFIG.leaseMinutes),
@@ -272,8 +277,8 @@ describe("issue #36 liveness — service (AC 1–10)", () => {
     });
   });
 
-  test("AC3: live verifier is not interrupted across get, list, statuses", async () => {
-    await withPhase2Clock(async (now) => {
+  test("AC3: live verifier is not interrupted across get, list, statuses", () => {
+    withPhase2Clock((now) => {
       const repo = tmpRepo();
       try {
         const verifier = currentVerifier(TEST_HOST);
@@ -296,8 +301,8 @@ describe("issue #36 liveness — service (AC 1–10)", () => {
     });
   });
 
-  test("AC4: pid reuse (wrong start token) → interrupted with verifier_gone", async () => {
-    await withPhase2Clock(async (now) => {
+  test("AC4: pid reuse (wrong start token) → interrupted with verifier_gone", () => {
+    withPhase2Clock((now) => {
       const repo = tmpRepo();
       try {
         const bogusStart =
@@ -352,8 +357,8 @@ describe("issue #36 liveness — service (AC 1–10)", () => {
     });
   });
 
-  test("AC6: no verifier record → stays submitted", async () => {
-    await withPhase2Clock(async (now) => {
+  test("AC6: no verifier record → stays submitted", () => {
+    withPhase2Clock((now) => {
       const repo = tmpRepo();
       try {
         const { id } = claimImplementHandoff(repo, now);
@@ -370,51 +375,54 @@ describe("issue #36 liveness — service (AC 1–10)", () => {
 
   test("AC7: malformed verifier → parseVerifier null and row stays submitted", async () => {
     await withPhase2Clock(async (now) => {
-      const repo = tmpRepo();
-      try {
-        const { pid, token } = await reapSleepPid();
-        const host = TEST_HOST;
-        const goodPid = pid;
-        const startedAt = token;
-        const cases: unknown[] = [
-          { pid: "123", host, startedAt },
-          { pid: 0, host, startedAt },
-          { pid: -5, host, startedAt },
-          { pid: 1.5, host, startedAt },
-          { pid: goodPid, startedAt },
-          { pid: goodPid, host: "", startedAt },
-          null,
-          "x",
-        ];
-        for (const value of cases) {
-          expect(parseVerifier(value)).toBeNull();
+      const { pid, token } = await reapSleepPid();
+      const host = TEST_HOST;
+      const goodPid = pid;
+      const startedAt = token;
+      const cases: unknown[] = [
+        { pid: "123", host, startedAt },
+        { pid: 0, host, startedAt },
+        { pid: -5, host, startedAt },
+        { pid: 1.5, host, startedAt },
+        { pid: goodPid, startedAt },
+        { pid: goodPid, host: "", startedAt },
+        null,
+        "x",
+      ];
+      for (const value of cases) {
+        expect(parseVerifier(value)).toBeNull();
+        const repo = tmpRepo();
+        try {
+          const { id, claimBy, deadline } = claimImplementHandoff(repo, now);
+          const worker = openWithHost(repo, AGENTS.cursorImpl, now, () => TEST_HOST);
+          const claim = worker.repo.get(id)?.claim;
+          expect(claim).toBeDefined();
+          if (claim === undefined) throw new Error("missing claim");
+          worker.repo.transitionState(
+            id,
+            { status: "submitted", claimBy },
+            {
+              status: "submitted",
+              claim,
+              updatedAt: now().toISOString(),
+            },
+            {
+              at: now().toISOString(),
+              actor: AGENTS.cursorImpl.name,
+              type: "submitted",
+              data: { summary: SUMMARY, commits: [], deadline, verifier: value },
+            },
+          );
+          worker.close();
+
+          const reader = openWithHost(repo, AGENTS.planner, now, () => TEST_HOST);
+          expect(reader.service.get(id).ok).toBe(true);
+          expect(reader.repo.get(id)?.status).toBe("submitted");
+          expect(interruptEvents(reader.repo, id)).toHaveLength(0);
+          reader.close();
+        } finally {
+          repo.cleanup();
         }
-
-        const { id, deadline } = claimImplementHandoff(repo, now);
-        const worker = openWithHost(repo, AGENTS.cursorImpl, now, () => TEST_HOST);
-        worker.repo.transitionState(
-          id,
-          { status: "submitted", claimBy: AGENTS.cursorImpl.name },
-          {
-            status: "submitted",
-            claim: worker.repo.get(id)!.claim,
-            updatedAt: now().toISOString(),
-          },
-          {
-            at: now().toISOString(),
-            actor: AGENTS.cursorImpl.name,
-            type: "submitted",
-            data: { summary: SUMMARY, commits: [], deadline, verifier: { pid: "123", host, startedAt } },
-          },
-        );
-        worker.close();
-
-        const reader = openWithHost(repo, AGENTS.planner, now, () => TEST_HOST);
-        expect(reader.service.get(id).ok).toBe(true);
-        expect(reader.repo.get(id)?.status).toBe("submitted");
-        reader.close();
-      } finally {
-        repo.cleanup();
       }
     });
   });
@@ -519,8 +527,9 @@ describe("issue #36 liveness — unit (AC 11–14)", () => {
     const t2 = startToken(process.pid);
     expect(t1).not.toBeNull();
     expect(t1).toBe(t2);
-    if (process.platform === "darwin") expect(t1!.startsWith("darwin:")).toBe(true);
-    if (process.platform === "linux") expect(t1!.startsWith("linux:")).toBe(true);
+    if (t1 === null) throw new Error("expected startToken for self");
+    if (process.platform === "darwin") expect(t1.startsWith("darwin:")).toBe(true);
+    if (process.platform === "linux") expect(t1.startsWith("linux:")).toBe(true);
 
     const { pid } = await reapSleepPid();
     expect(startToken(pid)).toBeNull();
@@ -539,7 +548,8 @@ describe("issue #36 liveness — unit (AC 11–14)", () => {
     const selfStat = fs.readFileSync("/proc/self/stat", "utf8");
     const parsed = parseProcStat(selfStat);
     expect(parsed).not.toBeNull();
-    expect(parsed!.state === "R" || parsed!.state === "S").toBe(true);
+    if (parsed === null) throw new Error("expected /proc/self/stat to parse");
+    expect(parsed.state === "R" || parsed.state === "S").toBe(true);
 
     const { pid } = await reapSleepPid();
     let code: string | undefined;
@@ -551,12 +561,23 @@ describe("issue #36 liveness — unit (AC 11–14)", () => {
     expect(code).toBe("ESRCH");
   });
 
+  function hostDigest(raw: string): string {
+    return createHmac("sha256", "handproof-host-id-v1").update(raw).digest("hex").slice(0, 32);
+  }
+
   test("AC14: platformHostId format and stability", () => {
     const a = platformHostId();
     const b = platformHostId();
     expect(a).toBe(b);
     if (process.platform === "darwin") {
-      expect(a).toMatch(/^darwin:[0-9A-F-]{36}$/);
+      expect(a).toMatch(/^darwin:[0-9a-f]{32}$/);
+      const res = Bun.spawnSync(["/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice"]);
+      const m = /"IOPlatformUUID"\s*=\s*"([^"]+)"/.exec(res.stdout.toString());
+      expect(m?.[1]).toBeDefined();
+      if (m?.[1] === undefined) throw new Error("IOPlatformUUID not found");
+      const uuid = m[1];
+      expect(a).toBe(`darwin:${hostDigest(uuid)}`);
+      expect(a).not.toContain(uuid);
     }
     if (process.platform === "linux") {
       const paths = ["/etc/machine-id", "/var/lib/dbus/machine-id"];
@@ -569,7 +590,8 @@ describe("issue #36 liveness — unit (AC 11–14)", () => {
       });
       if (readable !== undefined) {
         const id = fs.readFileSync(readable, "utf8").trim();
-        expect(a).toBe(`linux:${id}`);
+        expect(a).toBe(`linux:${hostDigest(id)}`);
+        expect(a).not.toContain(id);
       }
     }
   });

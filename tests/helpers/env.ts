@@ -5,10 +5,9 @@
 export function testEnv(
   extra: Record<string, string> = {},
 ): Record<string, string | undefined> {
-  const env: Record<string, string | undefined> = { ...process.env };
-  delete env.HANDPROOF_REPO;
-  delete env.HANDPROOF_AGENT;
-  delete env.HANDPROOF_HARNESS;
-  delete env.HANDPROOF_SESSION;
+  const env: Record<string, string | undefined> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (!key.startsWith("HANDPROOF_")) env[key] = value;
+  }
   return { ...env, ...extra };
 }
