@@ -15,6 +15,7 @@ import { rolesFor } from "./roles.ts";
 import { snapshotDirty } from "../verify/scope.ts";
 import { scanSecrets, secretError } from "../verify/secrets.ts";
 import { trimVerification } from "../verify/trim.ts";
+import { currentVerifier, parseVerifier, verifierLiveness } from "./liveness.ts";
 import { type Verification, checksTimeoutSec, verifyHandoff } from "../verify/verify.ts";
 
 export type ServiceError = { error: string; message: string; [k: string]: unknown };
@@ -42,6 +43,8 @@ export interface ServiceDeps {
   agent: AgentRef;
   now: () => Date;
   git: GitInfo;
+  /** Stable id of this machine, or null when it can't be read (then no verifier is recorded or probed). */
+  hostId: () => string | null;
 }
 
 export interface ListOptions {
@@ -248,10 +251,45 @@ export function createHandoffService(deps: ServiceDeps): HandoffService & Handof
   const nowIso = (): string => deps.now().toISOString();
   const leaseFrom = (iso: string): string => new Date(Date.parse(iso) + leaseMs).toISOString();
 
+  /**
+   * Submitted rows whose recorded verifier process is gone (same host): changes_requested right away
+   * instead of waiting for the deadline. Fails open: any doubt leaves the deadline in charge.
+   */
+  const interruptDeadVerifiers = (at: string): void => {
+    const rows = repo.listSubmitted();
+    if (rows.length === 0) return;
+    let host: string | null | undefined;
+    for (const row of rows) {
+      const v = parseVerifier(row.submitted.verifier);
+      if (v === null) continue;
+      host ??= deps.hostId();
+      if (verifierLiveness(v, host) !== "gone") continue;
+      const h = repo.get(row.id);
+      if (h === null) continue;
+      const leaseUntil = leaseFrom(at);
+      repo.transitionState(
+        row.id,
+        row.claimBy === null ? { status: "submitted" } : { status: "submitted", claimBy: row.claimBy },
+        {
+          status: "changes_requested",
+          claim: h.claim === null ? null : { ...h.claim, leaseUntil },
+          updatedAt: at,
+        },
+        {
+          at,
+          actor: "system",
+          type: "verification_interrupted",
+          data: { claimBy: row.claimBy, deadline: row.leaseUntil, leaseUntil, reason: "verifier_gone", pid: v.pid, host: v.host },
+        },
+      );
+    }
+  };
+
   /** Lazy lease expiry, interrupted verifications, then renewal of this agent's live leases (decision 5). */
   const tick = (): string => {
     const at = nowIso();
     repo.expireLeases(at);
+    interruptDeadVerifiers(at);
     repo.expireVerifications(at, leaseFrom(at));
     repo.renewLeases(agent.name, leaseFrom(at), at);
     return at;
@@ -261,6 +299,7 @@ export function createHandoffService(deps: ServiceDeps): HandoffService & Handof
   const expire = (): void => {
     const at = nowIso();
     repo.expireLeases(at);
+    interruptDeadVerifiers(at);
     repo.expireVerifications(at, leaseFrom(at));
   };
 
@@ -611,6 +650,7 @@ export function createHandoffService(deps: ServiceDeps): HandoffService & Handof
       return guardedAsync(async (at) => {
         // 1. State, permission and input, then 2. the submitted transaction (CAS, retried on a lost race).
         let submitted: Handoff | null = null;
+        const verifier = currentVerifier(deps.hostId());
         for (let attempt = 0; attempt < CAS_ATTEMPTS && submitted === null; attempt++) {
           const h = repo.get(id);
           if (h === null) return fail(notFound(id));
@@ -644,7 +684,8 @@ export function createHandoffService(deps: ServiceDeps): HandoffService & Handof
             result: { summary, commits, criteria, ...extra },
             updatedAt: at,
           };
-          const ev: NewEvent = { at, actor: agent.name, type: "submitted", data: { summary, commits, deadline, ...extra } };
+          const ev: NewEvent = { at, actor: agent.name, type: "submitted", data: { summary, commits, deadline, ...extra, ...(verifier !== null ? { verifier } : {}) },
+          };
           if (repo.transitionState(id, expectOf(h), { status: next.status, claim: next.claim, updatedAt: at, doc: next }, ev)) {
             submitted = next;
           }
