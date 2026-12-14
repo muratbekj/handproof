@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { FileSink } from "bun";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Client } from "@modelcontextprotocol/client";
@@ -96,10 +97,15 @@ function killProcessGroup(shPid: number): void {
   }
 }
 
-async function spawnServe(
-  repoDir: string,
-  stdin: "ignore" | "pipe" = "ignore",
-): Promise<ReturnType<typeof Bun.spawn>> {
+function stdinSink(proc: ReturnType<typeof Bun.spawn>): FileSink {
+  const stdin = proc.stdin;
+  if (stdin === undefined || typeof stdin === "number") {
+    throw new Error("expected piped stdin on server process");
+  }
+  return stdin;
+}
+
+function spawnServe(repoDir: string, stdin: "ignore" | "pipe" = "pipe"): ReturnType<typeof Bun.spawn> {
   return Bun.spawn([BUN, BIN, "serve"], {
     cwd: PROJECT_ROOT,
     env: testEnv({
@@ -129,7 +135,8 @@ async function mcpOnProc(proc: ReturnType<typeof Bun.spawn>): Promise<Client> {
       if (line.trim() === "") continue;
       const msg = JSON.parse(line) as { id?: number; result?: unknown; error?: unknown };
       if (msg.id !== undefined && pending.has(msg.id)) {
-        const p = pending.get(msg.id)!;
+        const p = pending.get(msg.id);
+        if (p === undefined) continue;
         pending.delete(msg.id);
         if (msg.error !== undefined) p.reject(new Error(JSON.stringify(msg.error)));
         else p.resolve(msg.result);
@@ -137,20 +144,25 @@ async function mcpOnProc(proc: ReturnType<typeof Bun.spawn>): Promise<Client> {
     }
   };
 
+  const stdin = stdinSink(proc);
+
   void (async () => {
     const out = proc.stdout;
-    if (out === null || out === undefined) return;
     for await (const chunk of out as AsyncIterable<Uint8Array>) {
       buf += new TextDecoder().decode(chunk);
       flush();
     }
+    for (const [, p] of pending) {
+      p.reject(new Error("server stdout closed"));
+    }
+    pending.clear();
   })();
 
   const request = (method: string, params?: unknown): Promise<unknown> => {
     const id = nextId++;
     return new Promise((resolve, reject) => {
       pending.set(id, { resolve, reject });
-      proc.stdin?.write(encoder.encode(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`));
+      void stdin.write(encoder.encode(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`));
     });
   };
 
@@ -162,8 +174,8 @@ async function mcpOnProc(proc: ReturnType<typeof Bun.spawn>): Promise<Client> {
       })) as { content: { type: string; text: string }[]; structuredContent?: unknown; isError?: boolean };
       return result;
     },
-    async close() {
-      proc.stdin?.end();
+    close() {
+      void stdin.end();
     },
   } as unknown as Client;
 
@@ -172,7 +184,9 @@ async function mcpOnProc(proc: ReturnType<typeof Bun.spawn>): Promise<Client> {
     capabilities: {},
     clientInfo: { name: "issue-36", version: "0.0.1" },
   });
-  proc.stdin?.write(encoder.encode(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`));
+  void stdin.write(
+    encoder.encode(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`),
+  );
   return client;
 }
 
@@ -202,16 +216,18 @@ describe("issue #36 serve and check registry (AC 15–18)", () => {
           { cwd, timeoutMs: 60_000 },
         );
         const deadline = Date.now() + 3000;
-        let shPid: number | undefined;
-        let sleepPid: number | undefined;
+        let shPid: number;
+        let sleepPid: number;
         for (;;) {
           if (fs.existsSync(pidfile)) {
             const parts = fs.readFileSync(pidfile, "utf8").trim().split(/\s+/);
             if (parts.length >= 2) {
-              shPid = Number(parts[0]);
-              sleepPid = Number(parts[1]);
+              const nextSh = Number(parts[0]);
+              const nextSleep = Number(parts[1]);
               try {
-                process.kill(sleepPid!, 0);
+                process.kill(nextSleep, 0);
+                shPid = nextSh;
+                sleepPid = nextSleep;
                 break;
               } catch {
                 /* */
@@ -221,12 +237,12 @@ describe("issue #36 serve and check registry (AC 15–18)", () => {
           if (Date.now() >= deadline) throw new Error("pidfile timeout");
           await Bun.sleep(20);
         }
-        expect(activeCheckPids()).toEqual([shPid!]);
+        expect(activeCheckPids()).toEqual([shPid]);
         killActiveChecks();
         const outcome = await run;
         expect(outcome.timedOut).toBe(false);
         expect(outcome.signal).toBe("SIGKILL");
-        expect(await processGone(sleepPid!)).toBe(true);
+        expect(await processGone(sleepPid)).toBe(true);
         expect(activeCheckPids()).toEqual([]);
         killActiveChecks();
       } finally {
@@ -246,7 +262,7 @@ describe("issue #36 serve and check registry (AC 15–18)", () => {
         initPhase2Repo(repo, SERVE_CONFIG);
         const id = createSlowHandoff(repo);
 
-        serverProc = await spawnServe(repo.dir);
+        serverProc = spawnServe(repo.dir);
         const serverPid = serverProc.pid;
         const mcp = await mcpOnProc(serverProc);
 
@@ -283,7 +299,7 @@ describe("issue #36 serve and check registry (AC 15–18)", () => {
           .events(id)
           .filter((e) => e.type === "verification_interrupted");
         expect(interrupted.some((e) => e.data.reason === "verifier_gone")).toBe(true);
-        await mcp.close();
+        void mcp.close();
         afterSvc.close();
       } finally {
         if (shPid !== undefined) killProcessGroup(shPid);
@@ -310,11 +326,12 @@ describe("issue #36 serve and check registry (AC 15–18)", () => {
         initPhase2Repo(repo, SIGKILL_LONG_CONFIG);
         const id = createSlowHandoff(repo);
 
-        serverProc = await spawnServe(repo.dir);
+        serverProc = spawnServe(repo.dir);
         const serverPid = serverProc.pid;
         const mcp = await mcpOnProc(serverProc);
 
         await mcp.callTool({ name: "handoff_claim", arguments: { id } });
+        const beforeSubmit = Date.now();
         void mcp
           .callTool({
             name: "handoff_submit",
@@ -335,18 +352,20 @@ describe("issue #36 serve and check registry (AC 15–18)", () => {
         expect(got.ok).toBe(true);
         if (!got.ok) return;
         expect(got.value.handoff.status).toBe("changes_requested");
-        const row = reader.repo.get(id);
-        const submitted = reader.repo
-          .events(id)
-          .find((e) => e.type === "submitted");
-        const deadline = submitted?.data.deadline as string | undefined;
-        if (deadline !== undefined && row?.updatedAt !== undefined) {
-          expect(Date.parse(deadline)).toBeGreaterThan(Date.parse(row.updatedAt));
-        }
+        const submitted = reader.repo.events(id).find((e) => e.type === "submitted");
+        expect(submitted).toBeDefined();
+        const deadline = submitted?.data.deadline;
+        expect(deadline).toBeTypeOf("string");
+        if (typeof deadline !== "string") throw new Error("submitted deadline missing");
+        const slowCheck = SIGKILL_LONG_CONFIG.checks.slowgroup;
+        if (slowCheck === undefined) throw new Error("slowgroup check missing from config");
+        const verificationMs = (slowCheck.timeoutSec + 60) * 1000;
+        expect(Date.parse(deadline)).toBeGreaterThanOrEqual(beforeSubmit + verificationMs);
+        expect(Date.parse(deadline)).toBeGreaterThan(Date.now());
         const ev = reader.repo.events(id).find((e) => e.type === "verification_interrupted");
         expect(ev?.data.reason).toBe("verifier_gone");
         reader.close();
-        await mcp.close();
+        void mcp.close();
       } finally {
         if (shPid !== undefined) killProcessGroup(shPid);
         repo.cleanup();
@@ -366,7 +385,7 @@ describe("issue #36 serve and check registry (AC 15–18)", () => {
           initPhase2Repo(repo, SERVE_CONFIG);
           const id = createSlowHandoff(repo);
 
-          serverProc = await spawnServe(repo.dir);
+          serverProc = spawnServe(repo.dir);
           const serverPid = serverProc.pid;
           const mcp = await mcpOnProc(serverProc);
 
@@ -383,7 +402,7 @@ describe("issue #36 serve and check registry (AC 15–18)", () => {
           process.kill(serverPid, signal);
           expect(await processGone(pids.sleepPid)).toBe(true);
           expect(await processGone(serverPid)).toBe(true);
-          await mcp.close();
+          void mcp.close();
         } finally {
           if (shPid !== undefined) killProcessGroup(shPid);
           repo.cleanup();
@@ -412,10 +431,11 @@ describe("issue #36 serve and check registry (AC 15–18)", () => {
         fs.mkdirSync(path.join(repo.dir, "src", "auth"), { recursive: true });
         fs.writeFileSync(path.join(repo.dir, "src", "auth", "ok.txt"), "ok\n");
 
-        serverProc = await spawnServe(repo.dir, "pipe");
+        serverProc = spawnServe(repo.dir, "pipe");
         const encoder = new TextEncoder();
+        const stdin = stdinSink(serverProc);
         const send = (obj: unknown) => {
-          serverProc!.stdin?.write(encoder.encode(`${JSON.stringify(obj)}\n`));
+          void stdin.write(encoder.encode(`${JSON.stringify(obj)}\n`));
         };
         send({
           jsonrpc: "2.0",
@@ -449,7 +469,7 @@ describe("issue #36 serve and check registry (AC 15–18)", () => {
 
         const pids = await waitForCheckPids(repo.dir);
         shPid = pids.shPid;
-        serverProc.stdin?.end();
+        void stdin.end();
         expect(await processGone(pids.sleepPid)).toBe(true);
         expect(await processGone(serverProc.pid)).toBe(true);
       } finally {
