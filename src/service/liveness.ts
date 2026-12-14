@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dlopen, ptr } from "bun:ffi";
 
@@ -12,7 +13,15 @@ export type Liveness = "alive" | "gone";
 
 let hostCache: { value: string | null } | undefined;
 
-/** "darwin:<IOPlatformUUID>" | "linux:<machine-id>" | null. Cached per process. */
+function hostDigest(raw: string): string {
+  return createHmac("sha256", "handproof-host-id-v1").update(raw).digest("hex").slice(0, 32);
+}
+
+/**
+ * "darwin:<32 hex>" | "linux:<32 hex>" | null. The hex is the first 32 chars of
+ * HMAC-SHA256 (key "handproof-host-id-v1") of the raw IOPlatformUUID / machine-id;
+ * the raw id is never stored, returned or logged. Cached per process.
+ */
 export function platformHostId(): string | null {
   if (hostCache !== undefined) return hostCache.value;
   let value: string | null = null;
@@ -20,13 +29,13 @@ export function platformHostId(): string | null {
     if (process.platform === "darwin") {
       const res = Bun.spawnSync(["/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice"]);
       const m = /"IOPlatformUUID"\s*=\s*"([0-9A-Fa-f-]+)"/.exec(res.stdout.toString());
-      if (m?.[1] !== undefined) value = `darwin:${m[1]}`;
+      if (m?.[1] !== undefined) value = `darwin:${hostDigest(m[1])}`;
     } else if (process.platform === "linux") {
       for (const file of ["/etc/machine-id", "/var/lib/dbus/machine-id"]) {
         try {
           const id = readFileSync(file, "utf8").trim();
           if (id !== "") {
-            value = `linux:${id}`;
+            value = `linux:${hostDigest(id)}`;
             break;
           }
         } catch {
