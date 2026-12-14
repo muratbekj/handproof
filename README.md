@@ -79,7 +79,7 @@ Every handoff moves through seven states:
 | `claimed`, `changes_requested` | `open` | the claimant releases it, or the lease expires |
 | `claimed`, `changes_requested` | `cancelled` | the creator or a human cancels it, with a reason (the event records who held it) |
 | `submitted` | `verified` | every check passes, scope is clean, every criterion is met |
-| `submitted` | `changes_requested` | verification fails (or is interrupted) |
+| `submitted` | `changes_requested` | verification fails, or is interrupted: its deadline passes, or the server process verifying it is gone (checked on this machine by the next call from any agent; `verification_interrupted` event, reason `verifier_gone`) |
 | `verified` | `done` | the creator or a human accepts |
 | `verified` | `open` | the creator or a human rejects, with a reason |
 
@@ -294,6 +294,7 @@ Verification catches only what its checks and scope rules cover. Review the diff
 - **Files in scope can weaken a check.** Checks run the implementer's checkout, so if `scope.allowed` covers what a check runs (`package.json` scripts, test files, test config), an implementer could make it pass trivially. Scope is the only guard: keep those files out of `scope.allowed` unless the task is about them.
 - **Checks prove only what they run.** Acceptance items without a `check` are the agent's own report (`result.criteria`). Read the diff before accepting.
 - **A review handoff ends `verified` whenever its checks pass,** even if the reviewer's verdict is CHANGES NEEDED. The verdict lives in `result.summary`; read it before accepting.
+- **A server killed with SIGKILL (or a power loss) leaves its running check processes alive.** `handproof serve` kills its checks on SIGTERM, SIGHUP, SIGINT or when stdin closes, but SIGKILL can't be caught. The handoff still moves to `changes_requested` on the next call from the same machine; an agent on another machine waits for the verification deadline. Checks run by the CLI outside `serve` are not covered.
 - **Windows is untested.** Paths are normalized to POSIX internally, but CI runs on macOS and Linux only.
 
 ## Manual cross-harness check

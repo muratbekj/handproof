@@ -56,6 +56,15 @@ export interface StatePatch {
   doc?: Handoff;
 }
 
+export interface SubmittedRow {
+  id: string;
+  claimBy: string | null;
+  /** lease_until of the row = the verification deadline. */
+  leaseUntil: string | null;
+  /** data of the latest 'submitted' event for this id (ORDER BY seq DESC LIMIT 1), {} if none. */
+  submitted: Record<string, unknown>;
+}
+
 export interface HandoffRepo {
   insert(h: Handoff, ev: NewEvent): void;
   get(id: string): Handoff | null;
@@ -80,6 +89,8 @@ export interface HandoffRepo {
    * lease_until = leaseUntil, event 'verification_interrupted' by system. Returns their ids.
    */
   expireVerifications(nowIso: string, leaseUntil: string): string[];
+  /** Every row with status 'submitted' (no limit), created_at ASC, id ASC. Read-only, no transaction. */
+  listSubmitted(): SubmittedRow[];
   /** seq ASC */
   events(id: string): HandoffEvent[];
   /** Status of a task, for linking checks; null when there is no such task. */
@@ -379,6 +390,27 @@ export function createRepo(db: Db): HandoffRepo {
 
     expireVerifications(nowIso, leaseUntil) {
       return expireVerificationsTx.immediate(nowIso, leaseUntil);
+    },
+
+    listSubmitted() {
+      const rows = db
+        .query<{ id: string; claim_by: string | null; lease_until: string | null }, []>(
+          `SELECT id, claim_by, lease_until FROM handoffs WHERE status = 'submitted' ORDER BY created_at ASC, id ASC`,
+        )
+        .all();
+      const latest = db.query<{ data: string }, [string]>(
+        `SELECT data FROM events WHERE handoff_id = ? AND type = 'submitted' ORDER BY seq DESC LIMIT 1`,
+      );
+      return rows.map((r) => {
+        let submitted: Record<string, unknown> = {};
+        try {
+          const parsed: unknown = JSON.parse(latest.get(r.id)?.data ?? "{}");
+          if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) submitted = parsed as Record<string, unknown>;
+        } catch {
+          submitted = {};
+        }
+        return { id: r.id, claimBy: r.claim_by, leaseUntil: r.lease_until, submitted };
+      });
     },
 
     events(id) {

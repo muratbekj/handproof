@@ -130,6 +130,25 @@ function tailBuffer(cap: number): { push(data: Uint8Array): void; bytes(): Uint8
   };
 }
 
+/** Process-group leaders of the checks running right now, so a shutting-down server can kill them. */
+const activeChecks = new Set<number>();
+
+/** SIGKILLs every running check's process group. Swallows all errors; synchronous; safe to repeat. */
+export function killActiveChecks(): void {
+  for (const pid of [...activeChecks]) {
+    try {
+      process.kill(-pid, "SIGKILL");
+    } catch {
+      // already gone, or EPERM on a second kill (macOS)
+    }
+  }
+}
+
+/** Group leaders of the checks running now (a copy). */
+export function activeCheckPids(): number[] {
+  return [...activeChecks];
+}
+
 /**
  * Runs argv (no shell) on a PTY so stdout and stderr arrive as one chronological stream (RESEARCH §1).
  * The child leads its own process group; on timeout the whole group gets SIGKILL. Output past the
@@ -156,6 +175,7 @@ export async function runCommand(argv: string[], opts: { cwd: string; timeoutMs:
     }
   };
   const proc = spawn();
+  activeChecks.add(proc.pid);
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
@@ -169,6 +189,7 @@ export async function runCommand(argv: string[], opts: { cwd: string; timeoutMs:
     await proc.exited;
   } finally {
     clearTimeout(timer);
+    activeChecks.delete(proc.pid);
     terminal.close();
   }
   // Read the fields, not the exited promise: a SIGKILL death resolves to 137 there.
