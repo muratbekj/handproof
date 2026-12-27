@@ -59,6 +59,11 @@ function cell(text: string): string {
   return text.replace(/\r?\n/g, " ").replace(/\|/g, "\\|");
 }
 
+/** Resume view only: backslashes go first, so agent text can't undo cell()'s pipe escape. */
+function resumeCell(text: string): string {
+  return cell(oneLine(text).replace(/\\/g, "\\\\"));
+}
+
 function handoffTable(hs: HandoffSummary[]): string {
   if (hs.length === 0) return NONE;
   return [
@@ -138,7 +143,7 @@ function openTable(r: TaskResume): string {
     "| --- | --- | --- | --- | --- | --- |",
     ...r.open.map(
       (h) =>
-        `| \`${h.id}\` | ${h.status} | ${h.kind} | ${cell(oneLine(h.to))} | ${cell(holder(h, r.at))} | ${cell(oneLine(h.title))} |`,
+        `| \`${h.id}\` | ${h.status} | ${h.kind} | ${resumeCell(h.to)} | ${resumeCell(holder(h, r.at))} | ${resumeCell(h.title)} |`,
     ),
   ].join("\n");
   return r.openTotal > r.open.length
