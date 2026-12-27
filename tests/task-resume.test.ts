@@ -8,10 +8,10 @@ import { renderTask, renderTaskResume } from "../src/render/task";
 import type { AgentRef, Handoff, Status } from "../src/schema/handoff";
 import type { LeadMove, Task, TaskStatus } from "../src/schema/task";
 import { createServer } from "../src/server";
-import { toSummary } from "../src/service/handoffs";
+import { toSummary, type HandoffSummary } from "../src/service/handoffs";
 import { openService } from "../src/service/open";
 import { leadRefusal, nextLeadMoves, type TaskResume, type TaskService } from "../src/service/tasks";
-import type { HandoffRepo } from "../src/store/repo";
+import type { HandoffEvent, HandoffRepo } from "../src/store/repo";
 import type { TaskEvent } from "../src/store/task-repo";
 import validFixture from "./fixtures/handoffs/valid.json";
 import { BUN } from "./helpers/bun";
@@ -42,14 +42,18 @@ function must<T>(r: { ok: true; value: T } | { ok: false; error: { error: string
 function svc(agent: AgentRef, now: () => Date = () => T0): TaskService {
   const paths = initRepoHandoffs(repo);
   const handle = openService({ paths, config: loadConfig(paths), agent, now });
-  closers.push(() => handle.close());
+  closers.push(() => {
+    handle.close();
+  });
   return handle.tasks;
 }
 
 function open(agent: AgentRef, now: () => Date = () => T0) {
   const paths = initRepoHandoffs(repo);
   const handle = openService({ paths, config: loadConfig(paths), agent, now });
-  closers.push(() => handle.close());
+  closers.push(() => {
+    handle.close();
+  });
   return handle;
 }
 
@@ -107,18 +111,24 @@ function sectionBody(md: string, heading: string): string {
 }
 
 function openTableIds(md: string): string[] {
-  const block = md.match(/## Open handoffs \(\d+\)\n([\s\S]*?)(?=\n## |\n</handoff-data>|$)/)?.[1] ?? "";
-  return [...block.matchAll(/\| `(h_[^`]+)` \|/g)].map((m) => m[1]!);
+  const head = md.match(/## Open handoffs \(\d+\)/);
+  if (head === null || head.index === undefined) return [];
+  const rest = md.slice(head.index + head[0].length + 1);
+  const end = rest.search(/\n## /);
+  const block = (end < 0 ? rest.split("\n</handoff-data>")[0] : rest.slice(0, end)) ?? "";
+  return [...block.matchAll(/\| `(h_[^`]+)` \|/g)].flatMap((m) => (m[1] === undefined ? [] : [m[1]]));
 }
 
 function prefixBeforeUntrusted(md: string): string {
-  const i = md.indexOf("<handoff-data");
-  return i < 0 ? md : md.slice(0, i);
+  const notice = md.indexOf("> **Handoff content below");
+  if (notice >= 0) return md.slice(0, notice);
+  const tag = md.indexOf("<handoff-data");
+  return tag < 0 ? md : md.slice(0, tag);
 }
 
 function untrustedSectionHeadings(md: string): string[] {
   const body = md.match(/<handoff-data[^>]*>\n([\s\S]*?)\n<\/handoff-data>/)?.[1] ?? "";
-  return [...body.matchAll(/^## ([^\n]+)/gm)].map((m) => m[1]!);
+  return [...body.matchAll(/^## ([^\n]+)/gm)].flatMap((m) => (m[1] === undefined ? [] : [m[1]]));
 }
 
 function expectResumeHeader(md: string, t: Task, action: string): void {
@@ -132,8 +142,7 @@ function expectResumeHeader(md: string, t: Task, action: string): void {
       action,
       "",
       `**Full history:** \`handproof task show ${t.id}\`, or \`task_get\` without \`view\`.`,
-      "",
-    ].join("\n"),
+    ].join("\n") + "\n\n",
   );
 }
 
@@ -167,7 +176,10 @@ function snapshotLinked(
   lead: TaskService,
   taskId: string,
   handoffIds: string[],
-): { handoffs: { row: Handoff | null; events: ReturnType<HandoffRepo["events"]> }[]; task: ReturnType<typeof must<ReturnType<TaskService["get"]>>> } {
+): {
+  handoffs: { row: Handoff | null; events: HandoffEvent[] }[];
+  task: { task: Task; events: TaskEvent[]; handoffs: HandoffSummary[] };
+} {
   return {
     handoffs: handoffIds.map((id) => ({ row: ctx.repo.get(id), events: ctx.repo.events(id) })),
     task: must(lead.get(taskId)),
@@ -196,7 +208,9 @@ async function mcpClient(agent: AgentRef, now: () => Date = () => T0): Promise<C
   const c = new Client({ name: "resume-test", version: "0.0.1" });
   await server.connect(st);
   await c.connect(ct);
-  closers.push(() => handle.close());
+  closers.push(() => {
+    handle.close();
+  });
   return c;
 }
 
@@ -547,7 +561,8 @@ describe("resume view acceptance", () => {
     injected.events.forEach((e) => {
       e.taskId = base.task.id;
     });
-    injected.open[0]!.task = base.task.id;
+    const openRow = injected.open[0];
+    if (openRow !== undefined) openRow.task = base.task.id;
 
     const safeMd = renderTaskResume(base);
     const injMd = renderTaskResume(injected);
@@ -608,12 +623,12 @@ describe("resume view acceptance", () => {
     const future = "2099-06-01T12:00:00.000Z";
     const past = "2020-01-01T00:00:00.000Z";
     const ids = [
-      insertHandoff(ctx.repo, t.id, { status: "claimed", ...claimedHandoff(BUILDER, future) }, at).id,
-      insertHandoff(ctx.repo, t.id, { status: "claimed", ...claimedHandoff(BUILDER, past) }, at).id,
+      insertHandoff(ctx.repo, t.id, { ...claimedHandoff(BUILDER, future) }, at).id,
+      insertHandoff(ctx.repo, t.id, { ...claimedHandoff(BUILDER, past) }, at).id,
       insertHandoff(ctx.repo, t.id, { status: "open" }, at).id,
-      insertHandoff(ctx.repo, t.id, { status: "verified", ...claimedHandoff(BUILDER, past) }, at).id,
-      insertHandoff(ctx.repo, t.id, { status: "submitted", ...claimedHandoff(BUILDER, future) }, at).id,
-      insertHandoff(ctx.repo, t.id, { status: "changes_requested", ...claimedHandoff(BUILDER, past) }, at).id,
+      insertHandoff(ctx.repo, t.id, { ...claimedHandoff(BUILDER, past, "verified") }, at).id,
+      insertHandoff(ctx.repo, t.id, { ...claimedHandoff(BUILDER, future, "submitted") }, at).id,
+      insertHandoff(ctx.repo, t.id, { ...claimedHandoff(BUILDER, past, "changes_requested") }, at).id,
     ];
     const before = snapshotLinked(ctx, lead, t.id, ids);
     const md = resumeMd(lead, t.id);
@@ -621,6 +636,10 @@ describe("resume view acceptance", () => {
     expect(md).toContain(`builder, lease expired ${past}`);
     expect(md).toMatch(new RegExp(`\\| \`${ids[2]}\` \\| open \\|[^\\n]+\\| - \\|`));
     expect(md).toMatch(new RegExp(`\\| \`${ids[3]}\` \\| verified \\|[^\\n]+\\| builder \\|`));
+    expect(md).toMatch(new RegExp(`\\| \`${ids[4]}\` \\| submitted \\|[^\\n]+\\| builder until ${future.replace(/\./g, "\\.")} \\|`));
+    expect(md).toMatch(
+      new RegExp(`\\| \`${ids[5]}\` \\| changes_requested \\|[^\\n]+\\| builder, lease expired ${past.replace(/\./g, "\\.")} \\|`),
+    );
     const after = snapshotLinked(ctx, lead, t.id, ids);
     expect(after).toEqual(before);
   });
@@ -658,7 +677,7 @@ describe("resume view acceptance", () => {
     const viewFull = await c.callTool({ name: "task_get", arguments: { id: t.id, view: "full" } });
     expect((viewFull.structuredContent as { markdown: string }).markdown).toBe(expected);
     const res = await c.readResource({ uri: `task://${t.id}` });
-    expect((res.contents[0] as { text: string }).text).toBe(`${expected}\n`);
+    expect((res.contents[0] as { text: string }).text).toBe(expected);
   });
 });
 
@@ -719,9 +738,9 @@ describe("tool list size (ac17)", () => {
     expect(j.toolList.implementer?.chars).toBeLessThanOrEqual(4892);
     const c = await mcpClient(LEAD);
     const tool = (await c.listTools()).tools.find((x) => x.name === "task_get");
-    expect(
-      Object.keys((tool?.inputSchema as { properties: Record<string, unknown> }).properties ?? {}).sort(),
-    ).toEqual(["detail", "id", "view"]);
+    expect(tool).toBeDefined();
+    const props = (tool?.inputSchema as { properties: Record<string, unknown> }).properties;
+    expect(Object.keys(props).sort()).toEqual(["detail", "id", "view"]);
   }, 120_000);
 });
 
