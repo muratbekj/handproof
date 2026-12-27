@@ -139,6 +139,7 @@ p{margin:0 0 1em;max-width:66ch}
 .ho h3{margin:30px 0 0}
 .ho h3:first-child{margin-top:0}
 .ho .install{margin:14px 0 10px}
+.ho .install code{white-space:normal}
 .ho p,.ho li{font-size:16px;color:var(--on-rack-2)}
 .ho p{margin:10px 0 0}
 .ho p code,.ho li code,.ho li b{color:var(--on-rack)}
@@ -346,26 +347,26 @@ footer .made a{color:var(--on-rack)}
 <section class="band" id="resume" aria-labelledby="resume-h">
   <div class="wrap">
     <h2 id="resume-h">Long chat? Hand the task to a new lead.</h2>
-    <p class="lede" style="margin-top:16px">A task tracks one goal from research to done. A lead agent moves it; a human approves the plan, and the result unless the task is low risk. When the lead's chat grows long, a new session takes over from a short view.</p>
+    <p class="lede" style="margin-top:16px">A task tracks one goal from research to done. A lead agent moves it; a human approves the plan, and the result unless the lead marked the task low risk, so check the risk when you approve the plan. When the lead's chat grows long, a new session takes over from a short view.</p>
     <p class="note">On main, not in 0.3.0 on npm. It comes with the next release.</p>
     <div class="ho" data-rv>
       <div>
         <h3>Ask for the resume view</h3>
-        <div class="install"><span class="edge"></span><code id="cmd3">handproof task show &lt;id&gt; --resume</code><button class="btn" type="button" data-copy="cmd3">Copy</button></div>
+        <div class="install"><span class="edge"></span><code id="cmd3">handproof task show &lt;id&gt; <span style="white-space:nowrap">--resume</span></code><button class="btn" type="button" data-copy="cmd3">Copy</button></div>
         <p>An agent calls <code>task_get</code> with <code>view: "resume"</code>. Reading it changes nothing.</p>
         <ul>
           <li><b>Where the task stands,</b> and the moves allowed next, or that a human must act.</li>
-          <li><b>Every human comment,</b> word for word.</li>
+          <li><b>Every comment a human left at a gate,</b> word for word.</li>
           <li><b>The latest move,</b> in full.</li>
           <li><b>The open handoffs</b> and who holds them. Finished ones are only counted.</li>
         </ul>
         <h3>Hand over in three steps</h3>
         <ol>
-          <li>Wait until no teammate is working: no linked handoff is <code>claimed</code> or <code>submitted</code>.</li>
+          <li>Wait until no teammate is working: no linked handoff is <code>claimed</code>, <code>submitted</code> or <code>changes_requested</code>.</li>
           <li>Start a new session with the same <code>HANDPROOF_AGENT</code> name. Only the task's creator may move it.</li>
           <li>Give it the task id.</li>
         </ol>
-        <p>handproof doesn't lock the lead role, so close the old session. Human gates still need the human.</p>
+        <p>handproof doesn't lock the lead role, so close the old session. Agents can't pass a human gate through the MCP tools. The CLI trusts the name it runs under, so don't let agents run <code>handproof approve</code> or <code>reject</code>.</p>
       </div>
       <div>
         <figure class="view" style="margin:0" aria-label="Sample resume view">
@@ -500,6 +501,7 @@ footer .made a{color:var(--on-rack)}
           <li><b>Scope is the only guard on check files.</b> Keep test config and scripts out of the allowed scope unless the task is about them.</li>
           <li><b>Verification runs in the caller's worktree.</b> A reviewer in another worktree checks their own files.</li>
           <li><b>A review handoff verifies when its checks pass,</b> even if the verdict says changes needed.</li>
+          <li><b>Human gates trust the CLI's name.</b> Agents can't pass one through the MCP tools, but the CLI trusts the name it runs under. Don't let agents run <code>handproof approve</code> or <code>reject</code>.</li>
           <li><b>Windows is untested.</b> CI runs on macOS and Linux.</li>
         </ul>
       </div>
