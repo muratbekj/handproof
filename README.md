@@ -162,6 +162,16 @@ Rules the server enforces:
 - Approving the plan records the commit at that moment (`plan approved at …` in `task show`), so "the diff since the plan was approved" has a fixed base.
 - Handoffs can't be linked to a `done` or `cancelled` task. The server never blocks a task move because of a linked handoff; the lead checks those.
 
+### Handing a running task to a new lead
+
+A lead whose session has grown long or ended can be replaced mid-task:
+
+1. Wait until no teammate is working: no linked handoff is `claimed` or `submitted`.
+2. Start a new session with the **same `HANDPROOF_AGENT` name**, since only the task's creator may move it.
+3. Give it the task id and have it run `handproof task show <id> --resume`, or call `task_get` with `view: "resume"`.
+
+The resume view holds the status, risk, rounds and approved plan commit; the next moves (or, at a gate, the commands the human runs); every human comment; the goal; the lead, branch and plan file; the latest move with its payload; the open handoffs with who holds them; and counts of finished ones. Nothing in it is cut, and reading it changes nothing. Human gates still need the human. handproof doesn't lock the lead role, so close the old session.
+
 ## Tools, resources, prompts
 
 ### Tools
@@ -180,7 +190,7 @@ Rules the server enforces:
 | `handoff_review` | the creator or a human | `verified` → `done` (accept) or → `open` (reject, with a reason that is added to `context.tried` together with the attempt's commit shas and changed-file count); replies with `{ id, status }` |
 | `task_create` | any agent | A new task (`goal`, `risk` low or normal) in `new`; the caller becomes its lead |
 | `task_transition` | the task's creator | One lead move with its payload (see [Tasks](#tasks)); replies with the next allowed moves |
-| `task_get` | any agent | `{ id, status, markdown }`: timeline, payloads and linked handoffs as markdown. `detail: "full"` adds the task document, events and handoffs |
+| `task_get` | any agent | `{ id, status, markdown }`: timeline, payloads and linked handoffs as markdown. `detail: "full"` adds the task document, events and handoffs. `view: "resume"` returns the short [resume view](#handing-a-running-task-to-a-new-lead) instead |
 | `task_list` | any agent | Task summaries (default: unfinished) |
 
 `handoff_create` takes an optional `task` id, and `handoff_list` an optional `task` filter.
@@ -226,7 +236,7 @@ handproof stats [<id>] [--json]                  # approximate size of what the 
 handproof wait <id>... [--until verified,changes_requested] [--timeout 30m]
                                                 # block until a status changes (or reaches --until)
 handproof task ls [--all] [--status s,...]       # table of tasks
-handproof task show <id>                         # one task as markdown
+handproof task show <id> [--resume]              # one task as markdown (--resume: for a new lead)
 handproof task cancel <id> <reason...>           # cancel a task (human)
 handproof approve <id> [--rounds N] [comment...] # pass a task's gate (human)
 handproof reject <id> <comment...>               # send a task back from its gate (human)
