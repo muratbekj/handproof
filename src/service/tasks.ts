@@ -60,6 +60,34 @@ export interface TransitionOutcome {
   waitingOnHuman: boolean;
 }
 
+/** Why the task's own state refuses this lead move; null = allowed (its payload may still be refused). */
+export function leadRefusal(t: Task, move: LeadMove): ServiceError | null {
+  switch (move) {
+    case "new>planning":
+      return t.risk === "low" ? null : notPermitted("only a low-risk task may skip research");
+    case "verifying>building":
+      return t.rounds.used < t.rounds.limit
+        ? null
+        : {
+            error: "round_limit",
+            message: `all ${t.rounds.limit} fix rounds are used; move the task to blocked and ask the human`,
+            rounds: t.rounds,
+          };
+    case "verifying>done":
+      if (t.risk !== "low") return notPermitted("only a low-risk task may skip the human review");
+      return t.flags.severeEver
+        ? notPermitted("a CRITICAL/HIGH finding was raised on this task; it needs the human review")
+        : null;
+    default:
+      return null;
+  }
+}
+
+/** Lead moves this task may make now, in table order; [] at a gate or a finished task. */
+export function nextLeadMoves(t: Task): TaskStatus[] {
+  return leadTargets(t.status).filter((to) => leadRefusal(t, `${t.status}>${to}` as LeadMove) === null);
+}
+
 export interface TaskService {
   create(raw: unknown): Result<Task>;
   /** Lead moves (creator only). Gate states are left only through approve / reject. */
@@ -140,9 +168,10 @@ export function createTaskService(deps: TaskServiceDeps): TaskService {
   /** Rules beyond the payload's shape; returns the task to store or an error. */
   const applyLeadRules = (t: Task, move: LeadMove, payload: unknown, at: string): Result<Task> => {
     const next: Task = { ...t, status: move.split(">")[1] as TaskStatus, updatedAt: at };
+    const refused = leadRefusal(t, move);
     switch (move) {
       case "new>planning":
-        if (t.risk !== "low") return fail(notPermitted("only a low-risk task may skip research"));
+        if (refused !== null) return fail(refused);
         break;
       case "researching>planning": {
         const issue = fileIssue("research_file", (payload as Payload<"researching>planning">).research_file);
@@ -168,13 +197,7 @@ export function createTaskService(deps: TaskServiceDeps): TaskService {
             ]),
           );
         }
-        if (t.rounds.used >= t.rounds.limit) {
-          return fail({
-            error: "round_limit",
-            message: `all ${t.rounds.limit} fix rounds are used; move the task to blocked and ask the human`,
-            rounds: t.rounds,
-          });
-        }
+        if (refused !== null) return fail(refused);
         const severe = r.security.some((s) => s.severity === "CRITICAL" || s.severity === "HIGH");
         next.rounds = { ...t.rounds, used: t.rounds.used + 1 };
         next.flags = { severeEver: t.flags.severeEver || severe };
@@ -182,10 +205,7 @@ export function createTaskService(deps: TaskServiceDeps): TaskService {
       }
       case "verifying>done": {
         const r = payload as Payload<"verifying>done">;
-        if (t.risk !== "low") return fail(notPermitted("only a low-risk task may skip the human review"));
-        if (t.flags.severeEver) {
-          return fail(notPermitted("a CRITICAL/HIGH finding was raised on this task; it needs the human review"));
-        }
+        if (refused !== null) return fail(refused);
         if (r.unverified.length > 0) {
           return fail(notPermitted("UNVERIFIED findings are open; they need the human review"));
         }
