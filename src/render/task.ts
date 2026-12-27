@@ -86,6 +86,20 @@ function oneLine(text: string): string {
   return text.replace(/[\r\n]+/g, " ");
 }
 
+/** A lone \r ends a markdown line too, but indent() and field() split on \n: make every break a \n. */
+function toLf(value: unknown): unknown {
+  if (typeof value === "string") return value.replace(/\r\n?/g, "\n");
+  return Array.isArray(value) ? (value as unknown[]).map((v) => (typeof v === "string" ? toLf(v) : v)) : value;
+}
+
+function lfEvent(e: TaskEvent): TaskEvent {
+  const data = Object.fromEntries(Object.entries(e.data).map(([k, v]) => [k, toLf(v)]));
+  if (data.payload !== undefined) {
+    data.payload = Object.fromEntries(Object.entries(data.payload as object).map(([k, v]) => [k, toLf(v)]));
+  }
+  return { ...e, actor: oneLine(e.actor), data };
+}
+
 function planLine(t: Task): string {
   return t.planCommit === null ? "_plan not approved yet_" : `plan approved at ${t.planCommit.slice(0, 12)}`;
 }
@@ -138,7 +152,7 @@ function openTable(r: TaskResume): string {
  */
 export function renderTaskResume(r: TaskResume): string {
   const t = r.task;
-  const item = (e: TaskEvent): string => eventItem({ ...e, actor: oneLine(e.actor) });
+  const item = (e: TaskEvent): string => eventItem(lfEvent(e));
   const decisions = r.events.filter(
     (e) => (e.type === "approved" || e.type === "rejected") && typeof e.data.comment === "string",
   );
@@ -148,7 +162,7 @@ export function renderTaskResume(r: TaskResume): string {
   const planFile = (plan?.data.payload as { plan_file?: unknown } | undefined)?.plan_file;
   const body = [
     `## Human decisions\n${decisions.length === 0 ? NONE : decisions.map(item).join("\n")}`,
-    `## Goal\n${indent(t.goal, "> ")}`,
+    `## Goal\n${indent(toLf(t.goal) as string, "> ")}`,
     [
       "## Where",
       `- **lead:** ${oneLine(t.from.name)} (${t.from.harness})`,
