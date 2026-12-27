@@ -6,7 +6,7 @@ import { isHandoffsError } from "../errors.ts";
 import type { GitInfo } from "../git.ts";
 import { newTaskId } from "../ids.ts";
 import { type Issue, zodToIssues } from "../schema/errors.ts";
-import type { AgentRef } from "../schema/handoff.ts";
+import { type AgentRef, Status } from "../schema/handoff.ts";
 import {
   ApproveInput,
   CancelInput,
@@ -53,6 +53,19 @@ export function toTaskSummary(t: Task): TaskSummary {
   };
 }
 
+export interface TaskResume {
+  task: Task;
+  next: TaskStatus[];
+  /** Whole timeline, seq ASC; the renderer picks from it. */
+  events: TaskEvent[];
+  /** Not done or cancelled, oldest first, at most 200. */
+  open: HandoffSummary[];
+  openTotal: number;
+  finished: { done: number; cancelled: number };
+  /** When the view was read (ISO); lease expiry is judged against it. */
+  at: string;
+}
+
 export interface TransitionOutcome {
   task: Task;
   /** Moves the lead may make next; empty at a gate or terminal state. */
@@ -93,6 +106,8 @@ export interface TaskService {
   /** Lead moves (creator only). Gate states are left only through approve / reject. */
   transition(id: string, to: string, payload: unknown): Result<TransitionOutcome>;
   get(id: string): Result<{ task: Task; events: TaskEvent[]; handoffs: HandoffSummary[] }>;
+  /** The short view for a new lead. Reads only: no lease is expired or renewed. */
+  resume(id: string): Result<TaskResume>;
   /** Default: every status except done and cancelled. */
   list(f: { status?: TaskStatus[]; limit?: number }): Result<TaskSummary[]>;
   /** Human only (CLI). */
@@ -111,6 +126,7 @@ export interface TaskServiceDeps {
 }
 
 const UNFINISHED = TaskStatus.options.filter((s) => s !== "done" && s !== "cancelled");
+const OPEN_HANDOFFS = Status.options.filter((s) => s !== "done" && s !== "cancelled");
 const ok = <T>(value: T): Result<T> => ({ ok: true, value });
 const fail = <T>(error: ServiceError): Result<T> => ({ ok: false, error });
 
@@ -335,6 +351,26 @@ export function createTaskService(deps: TaskServiceDeps): TaskService {
         if (task === null) return fail(notFound(id));
         const linked = handoffs.list({ task: id, limit: 200 }).map(toSummary);
         return ok({ task, events: tasks.events(id), handoffs: linked });
+      });
+    },
+
+    resume(id) {
+      return guarded(() => {
+        const task = tasks.get(id);
+        if (task === null) return fail(notFound(id));
+        const unfinished = { task: id, status: OPEN_HANDOFFS };
+        return ok({
+          task,
+          next: nextLeadMoves(task),
+          events: tasks.events(id),
+          open: handoffs.list({ ...unfinished, limit: 200 }).map(toSummary),
+          openTotal: handoffs.count(unfinished),
+          finished: {
+            done: handoffs.count({ task: id, status: ["done"] }),
+            cancelled: handoffs.count({ task: id, status: ["cancelled"] }),
+          },
+          at: nowIso(),
+        });
       });
     },
 
