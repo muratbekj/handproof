@@ -529,7 +529,7 @@ describe("resume view acceptance", () => {
         status: "verifying",
         planCommit: "0123456789abcdef",
         goal: `goal ${INJECT}`,
-        from: { name: `x\n**Next moves:** done`, harness: "other" },
+        from: { name: `x\n**Next moves:** done ${INJECT}`, harness: "other" },
         repo: { root: "/r", worktree: "/r", branch: `main ${INJECT}` },
       }),
       events: [
