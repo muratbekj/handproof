@@ -366,7 +366,7 @@ footer .made a{color:var(--on-rack)}
           <li>Start a new session with the same <code>HANDPROOF_AGENT</code> name. Only the task's creator may move it.</li>
           <li>Give it the task id.</li>
         </ol>
-        <p>handproof doesn't lock the lead role, so close the old session. Agents can't pass a human gate through the MCP tools. The CLI trusts the name it runs under, so don't let agents run <code>handproof approve</code> or <code>reject</code>.</p>
+        <p>handproof doesn't lock the lead role, so close the old session. No MCP tool passes a human gate. The CLI trusts the name it runs under, so don't let agents run <code>handproof approve</code>, <code>reject</code> or <code>task cancel</code>.</p>
       </div>
       <div>
         <figure class="view" style="margin:0" aria-label="Sample resume view">
@@ -501,7 +501,7 @@ footer .made a{color:var(--on-rack)}
           <li><b>Scope is the only guard on check files.</b> Keep test config and scripts out of the allowed scope unless the task is about them.</li>
           <li><b>Verification runs in the caller's worktree.</b> A reviewer in another worktree checks their own files.</li>
           <li><b>A review handoff verifies when its checks pass,</b> even if the verdict says changes needed.</li>
-          <li><b>Human gates trust the CLI's name.</b> Agents can't pass one through the MCP tools, but the CLI trusts the name it runs under. Don't let agents run <code>handproof approve</code> or <code>reject</code>.</li>
+          <li><b>Human gates trust the CLI's name.</b> No MCP tool passes one, but any code an agent can run, including tests run as checks, could call <code>handproof approve</code>. Read what agents submit.</li>
           <li><b>Windows is untested.</b> CI runs on macOS and Linux.</li>
         </ul>
       </div>
