@@ -6,7 +6,7 @@ import { isHandoffsError } from "../errors.ts";
 import type { GitInfo } from "../git.ts";
 import { newTaskId } from "../ids.ts";
 import { type Issue, zodToIssues } from "../schema/errors.ts";
-import type { AgentRef } from "../schema/handoff.ts";
+import { type AgentRef, Status } from "../schema/handoff.ts";
 import {
   ApproveInput,
   CancelInput,
@@ -53,6 +53,19 @@ export function toTaskSummary(t: Task): TaskSummary {
   };
 }
 
+export interface TaskResume {
+  task: Task;
+  next: TaskStatus[];
+  /** Whole timeline, seq ASC; the renderer picks from it. */
+  events: TaskEvent[];
+  /** Not done or cancelled, oldest first, at most 200. */
+  open: HandoffSummary[];
+  openTotal: number;
+  finished: { done: number; cancelled: number };
+  /** When the view was read (ISO); lease expiry is judged against it. */
+  at: string;
+}
+
 export interface TransitionOutcome {
   task: Task;
   /** Moves the lead may make next; empty at a gate or terminal state. */
@@ -60,11 +73,41 @@ export interface TransitionOutcome {
   waitingOnHuman: boolean;
 }
 
+/** Why the task's own state refuses this lead move; null = allowed (its payload may still be refused). */
+export function leadRefusal(t: Task, move: LeadMove): ServiceError | null {
+  switch (move) {
+    case "new>planning":
+      return t.risk === "low" ? null : notPermitted("only a low-risk task may skip research");
+    case "verifying>building":
+      return t.rounds.used < t.rounds.limit
+        ? null
+        : {
+            error: "round_limit",
+            message: `all ${t.rounds.limit} fix rounds are used; move the task to blocked and ask the human`,
+            rounds: t.rounds,
+          };
+    case "verifying>done":
+      if (t.risk !== "low") return notPermitted("only a low-risk task may skip the human review");
+      return t.flags.severeEver
+        ? notPermitted("a CRITICAL/HIGH finding was raised on this task; it needs the human review")
+        : null;
+    default:
+      return null;
+  }
+}
+
+/** Lead moves this task may make now, in table order; [] at a gate or a finished task. */
+export function nextLeadMoves(t: Task): TaskStatus[] {
+  return leadTargets(t.status).filter((to) => leadRefusal(t, `${t.status}>${to}` as LeadMove) === null);
+}
+
 export interface TaskService {
   create(raw: unknown): Result<Task>;
   /** Lead moves (creator only). Gate states are left only through approve / reject. */
   transition(id: string, to: string, payload: unknown): Result<TransitionOutcome>;
   get(id: string): Result<{ task: Task; events: TaskEvent[]; handoffs: HandoffSummary[] }>;
+  /** The short view for a new lead. Reads only: no lease is expired or renewed. */
+  resume(id: string): Result<TaskResume>;
   /** Default: every status except done and cancelled. */
   list(f: { status?: TaskStatus[]; limit?: number }): Result<TaskSummary[]>;
   /** Human only (CLI). */
@@ -83,6 +126,7 @@ export interface TaskServiceDeps {
 }
 
 const UNFINISHED = TaskStatus.options.filter((s) => s !== "done" && s !== "cancelled");
+const OPEN_HANDOFFS = Status.options.filter((s) => s !== "done" && s !== "cancelled");
 const ok = <T>(value: T): Result<T> => ({ ok: true, value });
 const fail = <T>(error: ServiceError): Result<T> => ({ ok: false, error });
 
@@ -140,9 +184,10 @@ export function createTaskService(deps: TaskServiceDeps): TaskService {
   /** Rules beyond the payload's shape; returns the task to store or an error. */
   const applyLeadRules = (t: Task, move: LeadMove, payload: unknown, at: string): Result<Task> => {
     const next: Task = { ...t, status: move.split(">")[1] as TaskStatus, updatedAt: at };
+    const refused = leadRefusal(t, move);
     switch (move) {
       case "new>planning":
-        if (t.risk !== "low") return fail(notPermitted("only a low-risk task may skip research"));
+        if (refused !== null) return fail(refused);
         break;
       case "researching>planning": {
         const issue = fileIssue("research_file", (payload as Payload<"researching>planning">).research_file);
@@ -168,13 +213,7 @@ export function createTaskService(deps: TaskServiceDeps): TaskService {
             ]),
           );
         }
-        if (t.rounds.used >= t.rounds.limit) {
-          return fail({
-            error: "round_limit",
-            message: `all ${t.rounds.limit} fix rounds are used; move the task to blocked and ask the human`,
-            rounds: t.rounds,
-          });
-        }
+        if (refused !== null) return fail(refused);
         const severe = r.security.some((s) => s.severity === "CRITICAL" || s.severity === "HIGH");
         next.rounds = { ...t.rounds, used: t.rounds.used + 1 };
         next.flags = { severeEver: t.flags.severeEver || severe };
@@ -182,10 +221,7 @@ export function createTaskService(deps: TaskServiceDeps): TaskService {
       }
       case "verifying>done": {
         const r = payload as Payload<"verifying>done">;
-        if (t.risk !== "low") return fail(notPermitted("only a low-risk task may skip the human review"));
-        if (t.flags.severeEver) {
-          return fail(notPermitted("a CRITICAL/HIGH finding was raised on this task; it needs the human review"));
-        }
+        if (refused !== null) return fail(refused);
         if (r.unverified.length > 0) {
           return fail(notPermitted("UNVERIFIED findings are open; they need the human review"));
         }
@@ -315,6 +351,26 @@ export function createTaskService(deps: TaskServiceDeps): TaskService {
         if (task === null) return fail(notFound(id));
         const linked = handoffs.list({ task: id, limit: 200 }).map(toSummary);
         return ok({ task, events: tasks.events(id), handoffs: linked });
+      });
+    },
+
+    resume(id) {
+      return guarded(() => {
+        const task = tasks.get(id);
+        if (task === null) return fail(notFound(id));
+        const unfinished = { task: id, status: OPEN_HANDOFFS };
+        return ok({
+          task,
+          next: nextLeadMoves(task),
+          events: tasks.events(id),
+          open: handoffs.list({ ...unfinished, limit: 200 }).map(toSummary),
+          openTotal: handoffs.count(unfinished),
+          finished: {
+            done: handoffs.count({ task: id, status: ["done"] }),
+            cancelled: handoffs.count({ task: id, status: ["cancelled"] }),
+          },
+          at: nowIso(),
+        });
       });
     },
 

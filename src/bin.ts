@@ -2,7 +2,7 @@
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { type RepoPaths, loadConfig, resolveAgent, resolveRepo, resolveToolProfile, runInit } from "./config.ts";
 import { renderBrief } from "./render/markdown.ts";
-import { renderTask } from "./render/task.ts";
+import { renderTask, renderTaskResume } from "./render/task.ts";
 import { TaskStatus } from "./schema/task.ts";
 import type { TaskService, TaskSummary } from "./service/tasks.ts";
 import { type AgentRef, Status } from "./schema/handoff.ts";
@@ -36,7 +36,8 @@ commands:
   task ls  list tasks (default: not done or cancelled)
              --all                 include done and cancelled
              --status <s>[,<s>]    only these statuses
-  task show <id>  print one task as markdown (timeline, payloads, linked handoffs)
+  task show <id> [--resume]  print one task as markdown (timeline, payloads, linked handoffs)
+             --resume              only what a new lead needs: state, next moves, decisions, open handoffs
   task cancel <id> <reason...>
              cancel a task (human only)
   approve <id> [--rounds N] [comment...]
@@ -314,9 +315,16 @@ function cmdTask(args: string[], env: NodeJS.ProcessEnv, cwd: string): number | 
     });
   }
   if (sub === "show") {
-    const [id, ...extra] = rest;
+    const flag = rest.indexOf("--resume");
+    const [id, ...extra] = flag === -1 ? rest : rest.toSpliced(flag, 1);
     if (id === undefined || extra.length > 0) return null;
     return withTasks(env, cwd, (tasks) => {
+      if (flag !== -1) {
+        const v = tasks.resume(id);
+        if (!v.ok) return serviceFailure(v.error);
+        process.stdout.write(`${renderTaskResume(v.value)}\n`);
+        return 0;
+      }
       const r = tasks.get(id);
       if (!r.ok) return serviceFailure(r.error);
       process.stdout.write(`${renderTask(r.value.task, r.value.events, r.value.handoffs)}\n`);
