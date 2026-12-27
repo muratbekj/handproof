@@ -155,7 +155,7 @@ new ─► researching ⇄ planning ─► awaiting_plan_approval ─► buildin
 
 Rules the server enforces:
 
-- **Only a human leaves a gate.** `awaiting_plan_approval`, `blocked` and `awaiting_human_review` have no MCP move at all; `handproof approve` and `handproof reject` (identity `human-…`) are the only way out. The comment is stored word for word.
+- **No MCP tool leaves a gate.** `awaiting_plan_approval`, `blocked` and `awaiting_human_review` have no MCP move at all; `handproof approve` and `handproof reject` (identity `human-…`) are the only way out. The comment is stored word for word. The CLI trusts the name it runs under, so this does not stop an agent with a shell: don't let agents run `handproof approve` or `reject`.
 - **At most 3 fix rounds** (`verifying` → `building`) per approved plan; the 4th is refused with `round_limit`, and the lead moves the task to `blocked`. A round with nothing to fix is refused.
 - **Low-risk shortcuts:** skipping research and finishing without the human review need risk `low`; finishing early is also refused once any CRITICAL or HIGH security finding was recorded, or while UNVERIFIED findings are open.
 - **Payloads are strict.** Unknown or misspelt fields, oversized text, and missing files (`research_file`, `plan_file`) come back as field-level issues; payload text gets the same secret scan as handoffs.
@@ -166,11 +166,11 @@ Rules the server enforces:
 
 A lead whose session has grown long or ended can be replaced mid-task:
 
-1. Wait until no teammate is working: no linked handoff is `claimed` or `submitted`.
+1. Wait until no teammate is working: no linked handoff is `claimed`, `submitted` or `changes_requested`.
 2. Start a new session with the **same `HANDPROOF_AGENT` name**, since only the task's creator may move it.
 3. Give it the task id and have it run `handproof task show <id> --resume`, or call `task_get` with `view: "resume"`.
 
-The resume view holds the status, risk, rounds and approved plan commit; the next moves (or, at a gate, the commands the human runs); every human comment; the goal; the lead, branch and plan file; the latest move with its payload; the open handoffs with who holds them; and counts of finished ones. Nothing in it is cut, and reading it changes nothing. Human gates still need the human. handproof doesn't lock the lead role, so close the old session.
+The resume view holds the status, risk, rounds and approved plan commit; the next moves (or, at a gate, the commands the human runs); every comment a human left at a gate, word for word; the goal; the lead, branch and plan file; the latest move with its payload; the open handoffs with who holds them; and counts of finished ones. Nothing in it is cut, and reading it changes nothing. Agents can't pass a human gate through the MCP tools, but the CLI trusts the name it runs under, so don't let agents run `handproof approve` or `reject`. handproof doesn't lock the lead role, so close the old session.
 
 ## Tools, resources, prompts
 
