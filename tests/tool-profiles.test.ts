@@ -159,6 +159,7 @@ describe("AC37: input schemas", () => {
           handoff_list: ["offset", "detail"],
           // Run C (§10.4.3): submit gains two optional fields.
           handoff_submit: ["next_step", "open_questions"],
+          task_get: ["view"],
         };
         const wantProps = [...(want?.props ?? []), ...(extra[t.name] ?? [])];
         expect(Object.keys(schema.properties ?? {}).sort()).toEqual([...wantProps].sort());
@@ -251,6 +252,7 @@ describe("AC38: descriptions", () => {
       expect(prop("handoff_list", "task")).toBe("Linked task id (t_…)");
       expect(prop("handoff_get", "detail")).toBe('"brief" (default) or "full"');
       expect(prop("task_get", "detail")).toBe('"brief" (default) or "full"');
+      expect(prop("task_get", "view")).toBe('"full" (default) or "resume": short, for a new lead');
       expect(prop("handoff_submit", "criteria")).toBe("One entry per acceptance criterion id");
       expect(prop("handoff_submit", "commits")).toBe("Commit shas");
       expect(prop("task_create", "risk")).toBeDefined();

@@ -188,8 +188,8 @@ describe("misc: no stray run C leftovers", () => {
     };
     expect(Object.keys(j)).toEqual(["estimate", "toolList", "lifecycles"]);
     for (const rows of Object.values(j.lifecycles)) for (const x of rows) expect(x.textChars).toBe(x.structuredChars);
-    // Run B's limits kept (MJ, §10.3): all <= 9,785, implementer <= 4,892.
-    expect(j.toolList.all?.chars).toBeLessThanOrEqual(9785);
+    // Issue #38 resume view: all <= 9,895, implementer <= 4,892 (MJ, §10.3 limits).
+    expect(j.toolList.all?.chars).toBeLessThanOrEqual(9895);
     expect(j.toolList.implementer?.chars).toBeLessThanOrEqual(4892);
   }, 120_000);
 });

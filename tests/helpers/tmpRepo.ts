@@ -57,6 +57,7 @@ export function tmpRepo(): TmpRepo {
     git(["config", "user.name", "Handoffs Test"]);
     git(["config", "user.email", "handoffs-test@example.com"]);
     git(["config", "commit.gpgsign", "false"]);
+    git(["config", "core.excludesFile", "/dev/null"]);
     fs.writeFileSync(path.join(dir, "README.md"), "# test repo\n");
     git(["add", "-A"]);
     git(["commit", "-m", "initial commit"]);
