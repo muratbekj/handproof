@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
-import { renderTask } from "../render/task.ts";
+import { renderTask, renderTaskResume } from "../render/task.ts";
 import { TaskInput, TaskStatus } from "../schema/task.ts";
 import { type TaskService, toTaskSummary } from "../service/tasks.ts";
 import { looseInput, parseArgs } from "./input.ts";
@@ -19,6 +19,7 @@ const GetArgs = z.object({
     .enum(["brief", "full"])
     .optional()
     .describe('"brief" (default) or "full"'),
+  view: z.enum(["full", "resume"]).optional().describe('"full" (default) or "resume": short, for a new lead'),
 });
 const ListArgs = z.object({
   status: z.array(TaskStatus).optional().describe("Default: all but done and cancelled"),
@@ -80,6 +81,21 @@ export function registerTaskTools(
         safely("task_get", () => {
           const args = parseArgs(GetArgs, raw);
           if (!args.ok) return toolErr(args.error);
+          if (args.value.view === "resume") {
+            if (args.value.detail === "full") {
+              const problem = 'view "resume" has no full detail';
+              return toolErr({
+                error: "validation_failed",
+                message: `invalid input: detail: ${problem}`,
+                issues: [{ path: "detail", problem, fix: "drop detail, or drop view" }],
+              });
+            }
+            return fromResult(tasks.resume(args.value.id), (v) => ({
+              id: v.task.id,
+              status: v.task.status,
+              markdown: renderTaskResume(v),
+            }));
+          }
           return fromResult(tasks.get(args.value.id), (v) => {
             const markdown = renderTask(v.task, v.events, v.handoffs);
             return args.value.detail === "full"
