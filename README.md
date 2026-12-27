@@ -155,12 +155,22 @@ new ─► researching ⇄ planning ─► awaiting_plan_approval ─► buildin
 
 Rules the server enforces:
 
-- **Only a human leaves a gate.** `awaiting_plan_approval`, `blocked` and `awaiting_human_review` have no MCP move at all; `handproof approve` and `handproof reject` (identity `human-…`) are the only way out. The comment is stored word for word.
+- **No MCP tool leaves a gate.** `awaiting_plan_approval`, `blocked` and `awaiting_human_review` have no MCP move at all; the ways out are `handproof approve`, `handproof reject` and `handproof task cancel` (identity `human-…`). The comment is stored word for word. The CLI trusts the name it runs under, so any code an agent can run, including tests run as checks, could pass a gate: don't let agents run these commands.
 - **At most 3 fix rounds** (`verifying` → `building`) per approved plan; the 4th is refused with `round_limit`, and the lead moves the task to `blocked`. A round with nothing to fix is refused.
 - **Low-risk shortcuts:** skipping research and finishing without the human review need risk `low`; finishing early is also refused once any CRITICAL or HIGH security finding was recorded, or while UNVERIFIED findings are open.
 - **Payloads are strict.** Unknown or misspelt fields, oversized text, and missing files (`research_file`, `plan_file`) come back as field-level issues; payload text gets the same secret scan as handoffs.
 - Approving the plan records the commit at that moment (`plan approved at …` in `task show`), so "the diff since the plan was approved" has a fixed base.
 - Handoffs can't be linked to a `done` or `cancelled` task. The server never blocks a task move because of a linked handoff; the lead checks those.
+
+### Handing a running task to a new lead
+
+A lead whose session has grown long or ended can be replaced mid-task:
+
+1. Wait until no teammate is working: no linked handoff is `claimed`, `submitted` or `changes_requested`.
+2. Start a new session with the **same `HANDPROOF_AGENT` name**, since only the task's creator may move it.
+3. Give it the task id and have it run `handproof task show <id> --resume`, or call `task_get` with `view: "resume"`.
+
+The resume view holds the status, risk, rounds and approved plan commit; the next moves (or, at a gate, the commands the human runs); every comment a human left at a gate, word for word; the goal; the lead, branch and plan file; the latest move with its payload; the open handoffs with who holds them; and counts of finished ones. No text in it is cut; the table of open handoffs stops at 200 and says so. Reading it changes nothing. No MCP tool passes a human gate, but the CLI trusts the name it runs under, so any code an agent can run could (see the gate rule above). handproof doesn't lock the lead role, so close the old session.
 
 ## Tools, resources, prompts
 
@@ -180,7 +190,7 @@ Rules the server enforces:
 | `handoff_review` | the creator or a human | `verified` → `done` (accept) or → `open` (reject, with a reason that is added to `context.tried` together with the attempt's commit shas and changed-file count); replies with `{ id, status }` |
 | `task_create` | any agent | A new task (`goal`, `risk` low or normal) in `new`; the caller becomes its lead |
 | `task_transition` | the task's creator | One lead move with its payload (see [Tasks](#tasks)); replies with the next allowed moves |
-| `task_get` | any agent | `{ id, status, markdown }`: timeline, payloads and linked handoffs as markdown. `detail: "full"` adds the task document, events and handoffs |
+| `task_get` | any agent | `{ id, status, markdown }`: timeline, payloads and linked handoffs as markdown. `detail: "full"` adds the task document, events and handoffs. `view: "resume"` returns the short [resume view](#handing-a-running-task-to-a-new-lead) instead |
 | `task_list` | any agent | Task summaries (default: unfinished) |
 
 `handoff_create` takes an optional `task` id, and `handoff_list` an optional `task` filter.
@@ -226,7 +236,7 @@ handproof stats [<id>] [--json]                  # approximate size of what the 
 handproof wait <id>... [--until verified,changes_requested] [--timeout 30m]
                                                 # block until a status changes (or reaches --until)
 handproof task ls [--all] [--status s,...]       # table of tasks
-handproof task show <id>                         # one task as markdown
+handproof task show <id> [--resume]              # one task as markdown (--resume: for a new lead)
 handproof task cancel <id> <reason...>           # cancel a task (human)
 handproof approve <id> [--rounds N] [comment...] # pass a task's gate (human)
 handproof reject <id> <comment...>               # send a task back from its gate (human)
