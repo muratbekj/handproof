@@ -80,20 +80,20 @@ function resumeMd(tasks: TaskService, id: string): string {
 function gateBlock(id: string, gate: "awaiting_plan_approval" | "blocked" | "awaiting_human_review"): string {
   if (gate === "blocked") {
     return [
-      "**A human must act.** No agent can pass this gate. The human runs one of:",
+      "**A human must act.** No MCP tool can pass this gate. The human runs one of:",
       `- \`handproof approve ${id} [--rounds N] [comment...]\` → building`,
       `- \`handproof reject ${id} <comment...>\` → planning`,
     ].join("\n");
   }
   if (gate === "awaiting_human_review") {
     return [
-      "**A human must act.** No agent can pass this gate. The human runs one of:",
+      "**A human must act.** No MCP tool can pass this gate. The human runs one of:",
       `- \`handproof approve ${id} [comment...]\` → done`,
       `- \`handproof reject ${id} <comment...>\` → building`,
     ].join("\n");
   }
   return [
-    "**A human must act.** No agent can pass this gate. The human runs one of:",
+    "**A human must act.** No MCP tool can pass this gate. The human runs one of:",
     `- \`handproof approve ${id} [comment...]\` → building`,
     `- \`handproof reject ${id} <comment...>\` → planning`,
   ].join("\n");
