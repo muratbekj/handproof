@@ -155,7 +155,7 @@ new ─► researching ⇄ planning ─► awaiting_plan_approval ─► buildin
 
 Rules the server enforces:
 
-- **No MCP tool leaves a gate.** `awaiting_plan_approval`, `blocked` and `awaiting_human_review` have no MCP move at all; the ways out are `handproof approve`, `handproof reject` and `handproof task cancel` (identity `human-…`). The comment is stored word for word. The CLI trusts the name it runs under, so any code an agent can run, including tests run as checks, could pass a gate: don't let agents run these commands.
+- **No MCP tool leaves a gate.** `awaiting_plan_approval`, `blocked` and `awaiting_human_review` have no MCP move at all; the ways out are `handproof approve`, `handproof reject` and `handproof task cancel` (identity `human-…`). The comment is stored word for word. The three commands ask you to type a short code in your terminal, and refuse inside a check. That stops accidents and simple scripts; it doesn't prove a person approved (see [Known limitations](#known-limitations)), so don't let agents run these commands.
 - **At most 3 fix rounds** (`verifying` → `building`) per approved plan; the 4th is refused with `round_limit`, and the lead moves the task to `blocked`. A round with nothing to fix is refused.
 - **Low-risk shortcuts:** skipping research and finishing without the human review need risk `low`; finishing early is also refused once any CRITICAL or HIGH security finding was recorded, or while UNVERIFIED findings are open.
 - **Payloads are strict.** Unknown or misspelt fields, oversized text, and missing files (`research_file`, `plan_file`) come back as field-level issues; payload text gets the same secret scan as handoffs.
@@ -170,7 +170,7 @@ A lead whose session has grown long or ended can be replaced mid-task:
 2. Start a new session with the **same `HANDPROOF_AGENT` name**, since only the task's creator may move it.
 3. Give it the task id and have it run `handproof task show <id> --resume`, or call `task_get` with `view: "resume"`.
 
-The resume view holds the status, risk, rounds and approved plan commit; the next moves (or, at a gate, the commands the human runs); every comment a human left at a gate, word for word; the goal; the lead, branch and plan file; the latest move with its payload; the open handoffs with who holds them; and counts of finished ones. No text in it is cut; the table of open handoffs stops at 200 and says so. Reading it changes nothing. No MCP tool passes a human gate, but the CLI trusts the name it runs under, so any code an agent can run could (see the gate rule above). handproof doesn't lock the lead role, so close the old session.
+The resume view holds the status, risk, rounds and approved plan commit; the next moves (or, at a gate, the commands the human runs); every comment a human left at a gate, word for word; the goal; the lead, branch and plan file; the latest move with its payload; the open handoffs with who holds them; and counts of finished ones. No text in it is cut; the table of open handoffs stops at 200 and says so. Reading it changes nothing. No MCP tool passes a human gate; the gate rule above says what the CLI checks. handproof doesn't lock the lead role, so close the old session.
 
 ## Tools, resources, prompts
 
@@ -223,7 +223,7 @@ Which profiles of [`HANDPROOF_TOOLS`](#config-reference) register each prompt, a
 
 ## CLI
 
-The CLI acts as `human-cli` unless `HANDPROOF_AGENT` is set.
+The CLI acts as `human-cli` unless `HANDPROOF_AGENT` is set. `approve`, `reject` and `task cancel` need a terminal: over SSH use `ssh -t`, in a container use `-it`.
 
 ```bash
 handproof init                               # write .handproof/config.json, .gitignore lines and .cursor/commands/
@@ -305,6 +305,7 @@ Verification catches only what its checks and scope rules cover. Review the diff
 - **Checks prove only what they run.** Acceptance items without a `check` are the agent's own report (`result.criteria`). Read the diff before accepting.
 - **A review handoff ends `verified` whenever its checks pass,** even if the reviewer's verdict is CHANGES NEEDED. The verdict lives in `result.summary`; read it before accepting.
 - **A server killed with SIGKILL (or a power loss) leaves its running check processes alive.** `handproof serve` kills its checks on SIGTERM, SIGHUP, SIGINT or when stdin closes, but SIGKILL can't be caught. The handoff still moves to `changes_requested` on the next call from the same machine; an agent on another machine waits for the verification deadline. Checks run by the CLI outside `serve` are not covered.
+- **A typed code isn't proof that a person approved.** `approve`, `reject` and `task cancel` ask for a code on the terminal, which stops checks, scripts and agent shells that have no terminal. Code running under your user account can still pass a gate: by opening its own pseudo-terminal and typing the code (some agents give their shell a terminal), by writing to `.handproof/handoffs.db` or calling handproof's code directly, or by changing the `handproof` program or your `PATH`. `handproof review` doesn't ask for a code.
 - **Windows is untested.** Paths are normalized to POSIX internally, but CI runs on macOS and Linux only.
 
 ## Manual cross-harness check

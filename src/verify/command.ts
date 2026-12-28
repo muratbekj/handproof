@@ -154,6 +154,7 @@ export function activeCheckPids(): number[] {
  * The child leads its own process group; on timeout the whole group gets SIGKILL. Output past the
  * cap is dropped from the front; a noisy process is never killed for volume.
  * Throws when the process cannot be spawned (e.g. the binary does not exist).
+ * The child gets HANDPROOF_CHECK=1, so `approve`, `reject` and `task cancel` refuse when a check runs them.
  */
 export async function runCommand(argv: string[], opts: { cwd: string; timeoutMs: number }): Promise<CommandOutcome> {
   const buf = tailBuffer(OUTPUT_CAP);
@@ -168,7 +169,8 @@ export async function runCommand(argv: string[], opts: { cwd: string; timeoutMs:
   const started = performance.now();
   const spawn = (): Bun.Subprocess => {
     try {
-      return Bun.spawn({ cmd: argv, cwd: opts.cwd, detached: true, terminal });
+      const env = { ...process.env, HANDPROOF_CHECK: "1" };
+      return Bun.spawn({ cmd: argv, cwd: opts.cwd, env, detached: true, terminal });
     } catch (err) {
       terminal.close();
       throw err;

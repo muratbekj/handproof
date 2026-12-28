@@ -1,9 +1,11 @@
 #!/usr/bin/env bun
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { type RepoPaths, loadConfig, resolveAgent, resolveRepo, resolveToolProfile, runInit } from "./config.ts";
+import { type RepoPaths, isHuman, loadConfig, resolveAgent, resolveRepo, resolveToolProfile, runInit } from "./config.ts";
+import { type Confirm, confirmOnTerminal } from "./confirm.ts";
 import { renderBrief } from "./render/markdown.ts";
 import { renderTask, renderTaskResume } from "./render/task.ts";
 import { TaskStatus } from "./schema/task.ts";
+import type { HumanAction } from "./service/task-lifecycle.ts";
 import type { TaskService, TaskSummary } from "./service/tasks.ts";
 import { type AgentRef, Status } from "./schema/handoff.ts";
 import type { HandoffAdmin, HandoffService, HandoffSummary, ServiceError } from "./service/handoffs.ts";
@@ -40,12 +42,15 @@ commands:
              --resume              only what a new lead needs: state, next moves, decisions, open handoffs
   task cancel <id> <reason...>
              cancel a task (human only)
+             asks you to type a code in the terminal
   approve <id> [--rounds N] [comment...]
              pass a task's human gate: plan approval (building), final review (done),
              or blocked (building, with N more fix rounds; default 3)
+             asks you to type a code in the terminal
   reject <id> <comment...>
              send a task back from its gate: plan (planning), final review (building),
              or blocked (planning)
+             asks you to type a code in the terminal
   wait <id> [<id>...]
              block until a handoff's status changes, then print "<id> <status>"
              --until <s>[,<s>]     wait until a status is one of these instead
@@ -285,7 +290,7 @@ function formatTaskTable(rows: TaskSummary[]): string {
 }
 
 /** handproof task ls|show|cancel; null = bad arguments. */
-function cmdTask(args: string[], env: NodeJS.ProcessEnv, cwd: string): number | null {
+function cmdTask(args: string[], env: NodeJS.ProcessEnv, cwd: string, confirm: Confirm): number | null {
   const [sub, ...rest] = args;
   if (sub === "ls") {
     let status: TaskStatus[] | undefined;
@@ -334,17 +339,45 @@ function cmdTask(args: string[], env: NodeJS.ProcessEnv, cwd: string): number | 
   if (sub === "cancel") {
     const [id, ...words] = rest;
     if (id === undefined || words.length === 0) return null;
-    return taskDecision(env, cwd, (tasks) => tasks.cancel(id, { reason: words.join(" ") }));
+    return taskDecision(env, cwd, confirm, "cancel", id, (tasks) => tasks.cancel(id, { reason: words.join(" ") }));
   }
   return null;
 }
 
+/**
+ * The human gate: refused inside a check, and a human name must type a code on the terminal first. Any other
+ * name goes straight to the service, which answers not_permitted.
+ */
 function taskDecision(
   env: NodeJS.ProcessEnv,
   cwd: string,
+  confirm: Confirm,
+  action: HumanAction,
+  id: string,
   fn: (tasks: TaskService) => ReturnType<TaskService["approve"]>,
 ): number {
+  const command = action === "cancel" ? "task cancel" : action;
+  const refuse = (why: string): number => {
+    console.error(`handproof: ${why}`);
+    return 1;
+  };
+  if (env.HANDPROOF_CHECK) return refuse(`${command} is refused inside a check. A person must run it in a terminal.`);
   return withTasks(env, cwd, (tasks) => {
+    const before = tasks.get(id);
+    if (!before.ok) return serviceFailure(before.error);
+    if (isHuman(cliAgent(env))) {
+      const { status, updatedAt } = before.value.task;
+      const answer = confirm(action, id, status);
+      if (answer === "no_terminal") {
+        return refuse(`${command} needs a person at a terminal. Run it yourself in a terminal window (over SSH: ssh -t).`);
+      }
+      if (answer !== "confirmed") return refuse("the code did not match. Nothing was changed.");
+      const after = tasks.get(id);
+      if (!after.ok) return serviceFailure(after.error);
+      if (after.value.task.updatedAt !== updatedAt) {
+        return refuse("the task changed while you were confirming. Nothing was changed. Look at it again, then rerun.");
+      }
+    }
     const r = fn(tasks);
     if (!r.ok) return serviceFailure(r.error);
     process.stdout.write(`${r.value.id} ${r.value.status}\n`);
@@ -353,7 +386,7 @@ function taskDecision(
 }
 
 /** handproof approve <id> [--rounds N] [comment...]; null = bad arguments. */
-function cmdApprove(args: string[], env: NodeJS.ProcessEnv, cwd: string): number | null {
+function cmdApprove(args: string[], env: NodeJS.ProcessEnv, cwd: string, confirm: Confirm): number | null {
   const [id, ...rest] = args;
   if (id === undefined || id.startsWith("-")) return null;
   let rounds: number | undefined;
@@ -369,16 +402,16 @@ function cmdApprove(args: string[], env: NodeJS.ProcessEnv, cwd: string): number
     }
   }
   const comment = words.join(" ").trim();
-  return taskDecision(env, cwd, (tasks) =>
+  return taskDecision(env, cwd, confirm, "approve", id, (tasks) =>
     tasks.approve(id, { ...(comment !== "" ? { comment } : {}), ...(rounds !== undefined ? { rounds } : {}) }),
   );
 }
 
 /** handproof reject <id> <comment...>; null = bad arguments. */
-function cmdReject(args: string[], env: NodeJS.ProcessEnv, cwd: string): number | null {
+function cmdReject(args: string[], env: NodeJS.ProcessEnv, cwd: string, confirm: Confirm): number | null {
   const [id, ...words] = args;
   if (id === undefined || words.join(" ").trim() === "") return null;
-  return taskDecision(env, cwd, (tasks) => tasks.reject(id, { comment: words.join(" ") }));
+  return taskDecision(env, cwd, confirm, "reject", id, (tasks) => tasks.reject(id, { comment: words.join(" ") }));
 }
 
 class Interrupted extends Error {}
@@ -459,7 +492,12 @@ async function cmdWait(args: string[], env: NodeJS.ProcessEnv, cwd: string): Pro
 }
 
 /** CLI entry. Returns the process exit code; never calls process.exit itself, except `serve`, whose shutdown (signal or stdin end) kills the running checks and exits. */
-export async function main(argv: string[], env: NodeJS.ProcessEnv, cwd: string): Promise<number> {
+export async function main(
+  argv: string[],
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+  confirm: Confirm = confirmOnTerminal,
+): Promise<number> {
   const [cmd, ...rest] = argv;
   try {
     switch (cmd) {
@@ -484,17 +522,17 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv, cwd: string):
       case "prune":
         return cmdPrune(rest, env, cwd);
       case "task": {
-        const code = cmdTask(rest, env, cwd);
+        const code = cmdTask(rest, env, cwd, confirm);
         if (code === null) break;
         return code;
       }
       case "approve": {
-        const code = cmdApprove(rest, env, cwd);
+        const code = cmdApprove(rest, env, cwd, confirm);
         if (code === null) break;
         return code;
       }
       case "reject": {
-        const code = cmdReject(rest, env, cwd);
+        const code = cmdReject(rest, env, cwd, confirm);
         if (code === null) break;
         return code;
       }

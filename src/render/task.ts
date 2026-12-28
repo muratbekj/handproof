@@ -122,7 +122,7 @@ function actionBlock(t: Task, next: TaskResume["next"]): string {
   };
   const rounds = t.status === "blocked" ? " [--rounds N]" : "";
   return [
-    "**A human must act.** No agent can pass this gate. The human runs one of:",
+    "**A human must act.** No MCP tool can pass this gate. The human runs one of:",
     `- \`handproof approve ${t.id}${rounds} [comment...]\` → ${target("approve")}`,
     `- \`handproof reject ${t.id} <comment...>\` → ${target("reject")}`,
   ].join("\n");
