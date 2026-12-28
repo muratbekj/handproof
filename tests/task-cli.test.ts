@@ -15,7 +15,10 @@ let repo: TmpRepo;
 
 async function cli(argv: string[], extra: Record<string, string> = {}) {
   const env = testEnv({ HANDPROOF_REPO: repo.dir, ...extra });
-  const { result, stderr } = await captureStderr(() => captureStdout(() => main(argv, env, repo.dir)));
+  // The stub stands in for the person at the terminal: the default would wait for typing.
+  const { result, stderr } = await captureStderr(() =>
+    captureStdout(() => main(argv, env, repo.dir, () => "confirmed")),
+  );
   return { code: result.code, out: result.out, err: stderr };
 }
 
